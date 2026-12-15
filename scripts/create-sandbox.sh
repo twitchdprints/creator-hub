@@ -7,7 +7,7 @@ dest="$HOME/creator-hub-sandbox"
 [[ ! -e "$dest" ]] || { echo 'Sandbox exists; refusing to overwrite.'; exit 1; }
 mkdir -p "$dest/static"
 for f in server.py modules.py hub21.py agent30.py setup-ai.py config.example.json; do cp "$f" "$dest/"; done
-for f in app.js v2.js v21.js v30.js index.html style.css favicon.svg worksheet34.html worksheet34.css worksheet34.js; do cp "static/$f" "$dest/static/"; done
+for f in app.js v2.js v21.js v30.js index.html style.css theme.js favicon.svg favicon-light.svg worksheet34.html worksheet34.css worksheet34.js; do cp "static/$f" "$dest/static/"; done
 python3 - "$dest" <<'PY2'
 from pathlib import Path
 import sys

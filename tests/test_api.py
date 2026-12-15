@@ -20,6 +20,22 @@ with tempfile.TemporaryDirectory() as td:
         try:
             r=op.open(urllib.request.Request(base+p,data=None if body is None else json.dumps(body).encode(),headers={'Content-Type':'application/json'},method=method),timeout=10);return r.status,json.load(r)
         except urllib.error.HTTPError as e: return e.code,json.load(e)
+    # Theme assets must be served before login, with valid content types.
+    for asset, content_types, content in [
+        ('/theme.js', ('text/javascript', 'application/javascript'), b'UnboundTheme'),
+        ('/favicon-light.svg', ('image/svg+xml',), b'<svg'),
+    ]:
+        for method in ('GET', 'HEAD'):
+            with op.open(urllib.request.Request(base+asset, method=method), timeout=10) as r:
+                assert r.status == 200 and r.headers.get_content_type() in content_types
+                assert content in r.read() if method == 'GET' else r.read() == b''
+    for asset in ('/server.py', '/data/ai-key.txt', '/config.json'):
+        try:
+            op.open(base+asset, timeout=10)
+            raise AssertionError('Private path served: '+asset)
+        except urllib.error.HTTPError as e:
+            assert e.code == 404
+    print('PASS theme HTTP GET/HEAD, MIME types and private path restrictions')
     assert req('/api/ai/status')[0]==401
     assert req('/api/ai/ask',{'question':'hello'})[0]==401
     assert req('/api/login',{'password':'test-password-123'})[0]==200

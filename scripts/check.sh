@@ -7,3 +7,5 @@ PYTHONPATH=. python3 tests/test_api.py
 PYTHONPATH=. python3 tests/test_simulation.py
 
 PYTHONPATH=. python3 tests/test_demo.py
+
+node tests/test_theme.js

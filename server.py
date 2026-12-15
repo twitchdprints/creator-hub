@@ -161,12 +161,12 @@ class Handler(SimpleHTTPRequestHandler):
             with sqlite3.connect(self.db_path) as db:
                 version, data = db.execute('SELECT version,data FROM workspace WHERE id=1').fetchone()
             return self.json_response(200, {'version':version,'state':extend(json.loads(data))})
-        if p not in ('/', '/index.html', '/app.js', '/v2.js', '/v21.js', '/v30.js', '/style.css', '/favicon.svg', '/worksheet34.html', '/worksheet34.js', '/worksheet34.css'):
+        if p not in ('/', '/index.html', '/app.js', '/v2.js', '/v21.js', '/v30.js', '/style.css', '/theme.js', '/favicon.svg', '/favicon-light.svg', '/worksheet34.html', '/worksheet34.js', '/worksheet34.css'):
             return self.send_error(404)
         return super().do_GET()
 
     def do_HEAD(self):
-        if urlsplit(self.path).path not in ('/', '/index.html', '/app.js', '/v2.js', '/v21.js', '/v30.js', '/style.css', '/favicon.svg', '/worksheet34.html', '/worksheet34.js', '/worksheet34.css'):
+        if urlsplit(self.path).path not in ('/', '/index.html', '/app.js', '/v2.js', '/v21.js', '/v30.js', '/style.css', '/theme.js', '/favicon.svg', '/favicon-light.svg', '/worksheet34.html', '/worksheet34.js', '/worksheet34.css'):
             return self.send_error(404)
         return super().do_HEAD()
 

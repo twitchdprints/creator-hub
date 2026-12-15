@@ -73,3 +73,30 @@
 footer{color:var(--muted)}.unbound-footer-slogan{font-size:12px;letter-spacing:normal;margin-bottom:6px;text-transform:none}
 .nav-label.dev-banner{display:block;background:#e4ac5b;color:#111116;padding:8px;border-radius:6px;font-weight:800;letter-spacing:.4px;margin:0 0 8px}
 @media(max-width:760px){.brand strong{font-size:14px}.brand small{font-size:8px}.nav-label.dev-banner{font-size:10px;padding:5px 8px}}
+
+/* Unbound appearance: explicit browser choice, system default, dark fallback. */
+.brandmark .brand-light{display:none}
+:root[data-theme="light"]{color-scheme:light;--bg:#f5f5f7;--sidebar:#fff;--panel:#fff;--panel2:#e9e9ee;--line:#767780;--text:#111111;--muted:#4b4d56;--accent:#655381;--purple:#655381;--darkpurple:#e7e0f0;--green:#17613b;--red:#a1273e;--shadow:0 18px 60px #25253629}
+:root[data-theme="light"] .brandmark .brand-light{display:block}
+:root[data-theme="light"] .brandmark .brand-dark{display:none}
+:root[data-theme="light"] .field,:root[data-theme="light"] input,:root[data-theme="light"] select,:root[data-theme="light"] textarea{background:#fff}
+:root[data-theme="light"] input::placeholder,:root[data-theme="light"] textarea::placeholder{color:#62636c}
+:root[data-theme="light"] .btn.primary,:root[data-theme="light"] .day.today .daynum{color:#fff}
+:root[data-theme="light"] .btn:hover{filter:brightness(.94)}
+:root[data-theme="light"] .nav-item.active{color:#3f3158}
+:root[data-theme="light"] .day.other{background:#e9e9ee;color:#54545e}
+:root[data-theme="light"] .notice{background:#ece6f4;color:#352647;border-color:#81738d}
+:root[data-theme="light"] .progress{background:#dedce4}
+:root[data-theme="light"] .event-chip{color:#392c54}
+:root[data-theme="light"] .event-chip.custom{color:#23394b;background:#dce8f4}
+:root[data-theme="light"] .calendar-grid .event-chip,:root[data-theme="light"] .calendar-panel .ai34-legend .ai34-chip{color:#14151b}
+:root[data-theme="light"] .ai34-agenda-row .ai34-agenda-category{color:#3d3d47}
+:root[data-theme="light"] .status{background:#e7e5ec;color:#3d3948}
+:root[data-theme="light"] .status.filming{background:#e9dcf7;color:#513374}
+:root[data-theme="light"] .status.editing{background:#e5e0f6;color:#463576}
+:root[data-theme="light"] .status.ready,:root[data-theme="light"] .status.published{background:#d9eddf;color:#20563a}
+:root[data-theme="light"] .slash{color:#62636c}
+:root[data-theme="light"] .brandmark img{background:var(--bg)}
+.appearance-panel select{width:100%;min-height:44px}
+#unbound-appearance-status:empty{display:none}
+@media print{.appearance-panel{display:none}}
