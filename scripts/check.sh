@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+python3 -m py_compile server.py modules.py hub21.py agent30.py setup-ai.py tests/test_api.py
+for f in static/*.js; do node --check "$f"; done
+PYTHONPATH=. python3 tests/test_api.py

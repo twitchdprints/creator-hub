@@ -1,0 +1,226 @@
+#!/usr/bin/env python3
+"""TwitchdPrints Creator Hub — standard library only."""
+import argparse
+import getpass, secrets, time, threading
+from http.cookies import SimpleCookie
+from modules import FIELDS, extend, valid_extra, set_password, password_exists, verify_password, read_config, BackupWorker, youtube_snapshot
+import json
+from hub21 import YoutubeWorker
+from agent30 import Agent, AgentError
+import os
+import sqlite3
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlsplit
+
+ROOT = Path(__file__).resolve().parent
+MAX_BODY = 20 * 1024 * 1024
+EMPTY = {"projects": [], "equipment": [], "events": []}
+
+
+def valid_state(s):
+    if not isinstance(s, dict) or not set(EMPTY).issubset(s) or not set(s).issubset(set(EMPTY)|set(FIELDS)):
+        return False
+    ids = set()
+    def string_fields(obj, fields):
+        return all(isinstance(obj.get(k), str) for k in fields)
+    def check_id(obj):
+        if not isinstance(obj, dict) or not isinstance(obj.get('id'), str) or not obj['id'] or obj['id'] in ids:
+            return False
+        ids.add(obj['id'])
+        return True
+    for key, arr in s.items():
+        if not isinstance(arr, list): return False
+        if key=='ai_chats' and (len(arr)>60 or sum(len(x.get('turns','').encode('utf8')) for x in arr if isinstance(x,dict) and isinstance(x.get('turns'),str))>2_000_000): return False
+        if key=='ai_rates' and len(arr)>100: return False
+        for x in arr:
+            if not check_id(x): return False
+            if key == 'projects':
+                if not string_fields(x, ['title','type','status','date','description']): return False
+                if x['status'] not in ['Planning','Filming','Editing','Ready','Published']: return False
+                for k in ['shots','checklist']:
+                    if not isinstance(x.get(k), list): return False
+                    for t in x[k]:
+                        if not check_id(t) or not isinstance(t.get('text'), str) or type(t.get('done')) is not bool: return False
+                        if 'camera' in t:
+                            c=t['camera']
+                            if k!='shots' or not isinstance(c,dict) or not set(c)<= {'focal', 'fps', 'shutter', 'aperture', 'lighting', 'movement', 'duration', 'body', 'lens', 'resolution', 'iso', 'wb', 'profile', 'focus', 'stabilization', 'orientation', 'preset', 'exposure', 'nd'} or not all(isinstance(v,str) and len(v)<=250 for v in c.values()): return False
+            elif key == 'equipment':
+                if not string_fields(x, ['name','category','condition','notes']): return False
+            elif key == 'events':
+                if not string_fields(x, ['title','date','type','notes']): return False
+            elif not valid_extra(key,x): return False
+    return True
+
+
+def init_db(path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(path) as db:
+        db.execute('CREATE TABLE IF NOT EXISTS workspace (id INTEGER PRIMARY KEY CHECK(id=1), version INTEGER NOT NULL, data TEXT NOT NULL)')
+        db.execute('INSERT OR IGNORE INTO workspace VALUES (1,0,?)', (json.dumps(EMPTY),))
+
+
+class Handler(SimpleHTTPRequestHandler):
+    db_path = None
+    sessions = {}
+    attempts = {}
+    auth_lock = threading.Lock()
+    secure_cookie = False
+    config = {}
+    backup = None
+    youtube = None
+    agent = None
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, directory=str(ROOT / 'static'), **kwargs)
+
+    def end_headers(self):
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.send_header('X-Frame-Options', 'DENY')
+        self.send_header('Referrer-Policy', 'no-referrer')
+        self.send_header('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+        self.send_header('Cache-Control', 'no-store')
+        super().end_headers()
+
+    def json_response(self, status, payload, cookie=None):
+        b = json.dumps(payload, ensure_ascii=False).encode('utf-8')
+        self.send_response(status)
+        self.send_header('Content-Type', 'application/json; charset=utf-8')
+        if cookie: self.send_header('Set-Cookie',cookie)
+        self.send_header('Content-Length', str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
+    def token(self):
+        try:
+            c=SimpleCookie(self.headers.get('Cookie','')); return c['hub_session'].value if 'hub_session' in c else ''
+        except Exception: return ''
+
+    def authorized(self):
+        with self.auth_lock: return self.sessions.get(self.token(),0)>time.time()
+
+    def same_origin(self):
+        origin=self.headers.get('Origin'); host=self.headers.get('Host','')
+        return not origin or origin in ('http://'+host,'https://'+host)
+
+    def cookie(self,token,age):
+        return f'hub_session={token}; Path=/; Max-Age={age}; HttpOnly; SameSite=Strict'+('; Secure' if self.secure_cookie else '')
+
+    def do_POST(self):
+        p=urlsplit(self.path).path
+        if not self.same_origin(): return self.json_response(403,{'error':'Cross-origin request blocked.'})
+        if p=='/api/login':
+            if self.headers.get_content_type()!='application/json': return self.json_response(415,{'error':'Expected JSON.'})
+            try:
+                n=int(self.headers.get('Content-Length','0'))
+                if not 0<n<=4096: raise ValueError()
+                password=json.loads(self.rfile.read(n)).get('password')
+                if not isinstance(password,str) or len(password)>1024: raise ValueError()
+            except Exception: return self.json_response(400,{'error':'Invalid login.'})
+            ip=self.client_address[0]; now=time.time()
+            with self.auth_lock:
+                recent=[t for t in self.attempts.get(ip,[]) if now-t<300]
+                if len(recent)>=8: return self.json_response(429,{'error':'Too many attempts. Try again in five minutes.'})
+                self.attempts[ip]=recent+[now]
+            if not verify_password(self.db_path,password): return self.json_response(401,{'error':'Incorrect password.'})
+            token=secrets.token_urlsafe(32)
+            with self.auth_lock:
+                self.attempts.pop(ip,None)
+                for k in list(self.sessions):
+                    if self.sessions[k]<=now: self.sessions.pop(k,None)
+                self.sessions.pop(self.token(),None); self.sessions[token]=now+86400
+            return self.json_response(200,{'ok':True},self.cookie(token,86400))
+        if not self.authorized(): return self.json_response(401,{'error':'Sign in first.'})
+        if p=='/api/logout':
+            with self.auth_lock: self.sessions.pop(self.token(),None)
+            return self.json_response(200,{'ok':True},self.cookie('',0))
+        if p=='/api/ai/ask':
+            if self.headers.get_content_type()!='application/json': return self.json_response(415,{'error':'Expected JSON.'})
+            try:
+                n=int(self.headers.get('Content-Length','0'))
+                if not 0<n<=65536: return self.json_response(413,{'error':'AI request too large.'})
+                body=json.loads(self.rfile.read(n))
+                return self.json_response(200,self.agent.ask(body))
+            except AgentError as e: return self.json_response(400,{'error':str(e)})
+            except (ValueError,UnicodeError): return self.json_response(400,{'error':'Invalid AI request.'})
+            except Exception: return self.json_response(500,{'error':'AI request failed. Check setup and service status.'})
+        if p=='/api/youtube/run': return self.json_response(202 if self.youtube.start() else 409,self.youtube.status())
+        if p=='/api/backup/run': return self.json_response(202 if self.backup.start() else 409,self.backup.status())
+        return self.send_error(404)
+
+    def do_GET(self):
+        p = urlsplit(self.path).path
+        if p.startswith('/api/') and not self.authorized(): return self.json_response(401,{'error':'Sign in first.'})
+        if p=='/api/ai/status': return self.json_response(200,self.agent.status())
+        if p=='/api/youtube/status': return self.json_response(200,self.youtube.status())
+        if p=='/api/backup/status': return self.json_response(200,self.backup.status())
+        if p=='/api/youtube':
+            try: return self.json_response(200,youtube_snapshot(self.config))
+            except ValueError as e: return self.json_response(400,{'error':str(e)})
+        if p == '/api/state':
+            with sqlite3.connect(self.db_path) as db:
+                version, data = db.execute('SELECT version,data FROM workspace WHERE id=1').fetchone()
+            return self.json_response(200, {'version':version,'state':extend(json.loads(data))})
+        if p not in ('/', '/index.html', '/app.js', '/v2.js', '/v21.js', '/v30.js', '/style.css', '/favicon.svg', '/worksheet34.html', '/worksheet34.js', '/worksheet34.css'):
+            return self.send_error(404)
+        return super().do_GET()
+
+    def do_HEAD(self):
+        if urlsplit(self.path).path not in ('/', '/index.html', '/app.js', '/v2.js', '/v21.js', '/v30.js', '/style.css', '/favicon.svg', '/worksheet34.html', '/worksheet34.js', '/worksheet34.css'):
+            return self.send_error(404)
+        return super().do_HEAD()
+
+    def do_PUT(self):
+        if urlsplit(self.path).path != '/api/state': return self.send_error(404)
+        if not self.authorized(): return self.json_response(401,{'error':'Sign in first.'})
+        # Block cross-origin browser requests; the app is intended for a trusted local network.
+        origin = self.headers.get('Origin')
+        if origin and origin != 'http://' + self.headers.get('Host', '') and origin != 'https://' + self.headers.get('Host', ''):
+            return self.json_response(403, {'error':'Cross-origin request blocked.'})
+        if self.headers.get_content_type() != 'application/json':
+            return self.json_response(415, {'error':'Expected JSON.'})
+        try:
+            n = int(self.headers.get('Content-Length','0'))
+            if n <= 0 or n > MAX_BODY: return self.json_response(413, {'error':'Request too large or empty.'})
+            body = json.loads(self.rfile.read(n))
+            if not isinstance(body, dict) or type(body.get('version')) is not int or not valid_state(body.get('state')) or set(body['state'])!=set(EMPTY)|set(FIELDS):
+                return self.json_response(400, {'error':'Invalid workspace data.'})
+        except (ValueError, UnicodeError):
+            return self.json_response(400, {'error':'Invalid JSON.'})
+        with sqlite3.connect(self.db_path, timeout=10) as db:
+            cur = db.execute('UPDATE workspace SET version=version+1,data=? WHERE id=1 AND version=?', (json.dumps(extend(body['state']),ensure_ascii=False),body['version']))
+            if cur.rowcount != 1:
+                return self.json_response(409, {'error':'Another device changed the workspace. Refresh and try again.'})
+        return self.json_response(200, {'version':body['version']+1})
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--host', default=os.environ.get('HUB_HOST','127.0.0.1'))
+    parser.add_argument('--port', type=int, default=int(os.environ.get('HUB_PORT','8787')))
+    parser.add_argument('--data-dir', type=Path, default=Path(os.environ.get('HUB_DATA_DIR', ROOT / 'data')))
+    parser.add_argument('--set-password',action='store_true',help='Create or reset password while server is stopped')
+    parser.add_argument('--secure-cookie',action='store_true',help='Require HTTPS for session cookie (behind HTTPS reverse proxy)')
+    args = parser.parse_args()
+    Handler.db_path = args.data_dir.resolve() / 'creator-hub.sqlite3'
+    init_db(Handler.db_path)
+    if args.set_password:
+        pw=getpass.getpass('New password (12+ characters): ')
+        if pw!=getpass.getpass('Confirm password: '): raise SystemExit('Passwords do not match.')
+        set_password(Handler.db_path,pw); print('Password saved.'); return
+    if not password_exists(Handler.db_path): raise SystemExit('First run: use server.py --set-password with the same data directory.')
+    Handler.config=read_config(Handler.db_path); Handler.secure_cookie=args.secure_cookie
+    Handler.backup=BackupWorker(Handler.db_path,Handler.config)
+    Handler.youtube=YoutubeWorker(Handler.db_path,Handler.config)
+    Handler.agent=Agent(Handler.db_path,Handler.config,Handler.backup)
+    server = ThreadingHTTPServer((args.host,args.port), Handler)
+    Handler.backup.schedule()
+    Handler.youtube.schedule()
+    Handler.agent.schedule()
+    print(f'TwitchdPrints Creator Hub | http://{args.host}:{args.port}', flush=True)
+    print(f'Database: {Handler.db_path}', flush=True)
+    if args.host != '127.0.0.1': print('LAN mode: trusted private networks only. Password login enabled; HTTP is not encrypted.',flush=True)
+    try: server.serve_forever()
+    except KeyboardInterrupt: pass
+    finally: server.server_close()
+
+if __name__ == '__main__': main()
