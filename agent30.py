@@ -55,14 +55,15 @@ def context(state, backup, notes=False):
 
 class AgentError(Exception): pass
 class Agent:
-    def __init__(self,path,config,backup):
+    def __init__(self,path,config,backup,*,simulate=False):
         self.path=Path(path); self.config=config; self.backup=backup; self.lock=threading.Lock(); self.info='Ready.'
         self.key_path=self.path.parent/'ai-key.txt'
         self.model=str(config.get('ai_model','gpt-4.1-mini'))
         self.daily=max(1,min(100,int(config.get('ai_daily_requests',5))))
         self.monthly=max(1,min(1000,int(config.get('ai_monthly_requests',40))))
         self.output=max(256,min(4000,int(config.get('ai_max_output_tokens',1400))))
-        self.weekly=config.get('ai_weekly_report',False) is True
+        self.simulate=simulate is True
+        self.weekly=not self.simulate and config.get('ai_weekly_report',False) is True
         with sqlite3.connect(self.path) as db:
             db.execute('CREATE TABLE IF NOT EXISTS ai_usage (id TEXT PRIMARY KEY, day TEXT NOT NULL, model TEXT NOT NULL, input_tokens INTEGER, output_tokens INTEGER)')
     def key(self):
@@ -74,6 +75,8 @@ class Agent:
             day,month,inp,out=db.execute('SELECT count(CASE WHEN day=? THEN 1 END),count(*),coalesce(sum(input_tokens),0),coalesce(sum(output_tokens),0) FROM ai_usage WHERE substr(day,1,7)=?',(d,d[:7])).fetchone()
         with sqlite3.connect(self.path) as db:
             by_model=[{'model':m,'inputTokens':i,'outputTokens':o,'unreported':u} for m,i,o,u in db.execute('SELECT model,coalesce(sum(input_tokens),0),coalesce(sum(output_tokens),0),sum(CASE WHEN input_tokens IS NULL OR output_tokens IS NULL THEN 1 ELSE 0 END) FROM ai_usage WHERE substr(day,1,7)=? GROUP BY model ORDER BY model',(d[:7],))]
+        if self.simulate:
+            return {'simulation':True,'usageByModel':[],'configured':True,'model':'SIMULATED — fixed fixture','dailyUsed':0,'dailyLimit':self.daily,'monthlyUsed':0,'monthlyLimit':self.monthly,'monthlyInputTokens':0,'monthlyOutputTokens':0,'maxOutputTokens':self.output,'weekly':False,'message':'No external AI requests or charges.','busy':self.lock.locked()}
         return {'usageByModel':by_model,'configured':bool(self.key()),'model':self.model,'dailyUsed':day,'dailyLimit':self.daily,'monthlyUsed':month,'monthlyLimit':self.monthly,'monthlyInputTokens':inp,'monthlyOutputTokens':out,'maxOutputTokens':self.output,'weekly':self.weekly,'message':self.info,'busy':self.lock.locked()}
 # V3.1 phase 2: save chat turns in the workspace in a short SQLite transaction.
     def chat_target(self, state, body):
@@ -116,6 +119,8 @@ class Agent:
         if body.get('consent') is not True: raise AgentError('Explicit consent required to send selected data to OpenAI.')
         if not self.lock.acquire(False): raise AgentError('An AI request is already running.')
         try:
+            if self.simulate:
+                return self.simulated_response(body,q,mode)
             key=self.key()
             if not key: raise AgentError('AI key is not configured. Run setup-ai.py on the Pi.')
             with sqlite3.connect(self.path) as db: state=extend(json.loads(db.execute('SELECT data FROM workspace WHERE id=1').fetchone()[0]))
@@ -161,6 +166,30 @@ class Agent:
                 except (AgentError,sqlite3.Error,ValueError): response['chatSaved']=False
             return response
         finally: self.lock.release()
+    def simulated_response(self,body,q,mode):
+        # Fixed synthetic fixture; never builds a provider request or reserves API usage.
+        with sqlite3.connect(self.path) as db:
+            state=extend(json.loads(db.execute('SELECT data FROM workspace WHERE id=1').fetchone()[0]))
+        if 'chatId' in body: self.chat_target(state,body)
+        if body.get('workload','flexible') not in ('flexible','recovery','light','moderate','productive'):
+            raise AgentError('Invalid workload preference.')
+        rows=[
+            ['Demo opening shot','35mm','23.98 fps','1/50','f/4','Soft LED','Static tripod','5 sec','Demo camera','Demo zoom','4K','400 starting point','5600K','Standard','Manual','Tripod','Landscape','','',''],
+            ['Demo detail shot','50mm','23.98 fps','1/50','f/5.6','Rim light','Static close-up','4 sec','Demo camera','Demo zoom','4K','800 starting point','5600K','Standard','Manual','Tripod','Landscape','','',''],
+            ['Demo slow motion','35mm','59.94 fps','1/125','f/4','Bright soft LED','Stationary subject movement','5 sec','Demo camera','Demo zoom','4K','800 starting point','5600K','Standard','Manual','Tripod','Landscape','','',''],
+            ['Demo final hero','35mm','23.98 fps','1/50','f/4','Side LED','Static tripod','6 sec','Demo camera','Demo zoom','4K','400 starting point','5600K','Standard','Manual','Tripod','Landscape','','','']]
+        text='## SIMULATED RESPONSE — TEST DATA\nThis is a fixed local fixture, not personalized AI advice. No data was sent to OpenAI.'
+        if mode in ('shots','chat','schedule'):
+            day=now().date()
+            text+='\n[[TITLE]]\nDemo cinematic production\n[[END]]\n[[DESCRIPTION]]\nSynthetic sample plan for testing Creator Hub only.\n[[END]]\n[[SHOTCARDS]]\n'+'\n'.join(' | '.join(row) for row in rows)+'\n[[END]]\n[[CHECKLIST]]\nCheck camera settings\nPrepare lighting\nBack up footage\n[[END]]\n[[CALENDAR]]\n'+day.isoformat()+' | Planning | Demo planning | Test fixture\n'+(day+dt.timedelta(days=1)).isoformat()+' | Rest / Recovery | Rest day | No production scheduled\n[[END]]'
+        else:
+            text+='\n\n- Sample recommendation one\n- Sample recommendation two\n- Review actual equipment and analytics before real production.'
+        response={'answer':text,'model':'SIMULATED — fixed fixture','inputTokens':0,'outputTokens':0,'incomplete':False,'simulation':True}
+        if 'chatId' in body:
+            try:
+                self.save_chat(body,q,mode,text,False); response['chatSaved']=True
+            except (AgentError,sqlite3.Error,ValueError): response['chatSaved']=False
+        return response
     def weekly_once(self):
         week=now().strftime('%G-W%V')
         with sqlite3.connect(self.path) as db:

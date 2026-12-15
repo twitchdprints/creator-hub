@@ -8,6 +8,7 @@ import json
 from hub21 import YoutubeWorker
 from agent30 import Agent, AgentError
 import os
+import socket
 import sqlite3
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -200,7 +201,10 @@ def main():
     parser.add_argument('--data-dir', type=Path, default=Path(os.environ.get('HUB_DATA_DIR', ROOT / 'data')))
     parser.add_argument('--set-password',action='store_true',help='Create or reset password while server is stopped')
     parser.add_argument('--secure-cookie',action='store_true',help='Require HTTPS for session cookie (behind HTTPS reverse proxy)')
+    parser.add_argument('--simulate-ai',action='store_true',help='Use fixed offline AI fixtures on the development sandbox only')
     args = parser.parse_args()
+    if args.simulate_ai and (socket.gethostname().split('.')[0]!='twitchd-dev' or ROOT.resolve()!=(Path.home()/'creator-hub-sandbox').resolve() or args.data_dir.resolve()!=(ROOT/'data').resolve() or args.port!=8788):
+        raise SystemExit('Simulation is restricted to the twitchd-dev sandbox on port 8788 and its own data directory.')
     Handler.db_path = args.data_dir.resolve() / 'creator-hub.sqlite3'
     init_db(Handler.db_path)
     if args.set_password:
@@ -211,7 +215,7 @@ def main():
     Handler.config=read_config(Handler.db_path); Handler.secure_cookie=args.secure_cookie
     Handler.backup=BackupWorker(Handler.db_path,Handler.config)
     Handler.youtube=YoutubeWorker(Handler.db_path,Handler.config)
-    Handler.agent=Agent(Handler.db_path,Handler.config,Handler.backup)
+    Handler.agent=Agent(Handler.db_path,Handler.config,Handler.backup,simulate=args.simulate_ai)
     server = ThreadingHTTPServer((args.host,args.port), Handler)
     Handler.backup.schedule()
     Handler.youtube.schedule()
