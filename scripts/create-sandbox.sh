@@ -12,7 +12,7 @@ python3 - "$dest" <<'PY2'
 from pathlib import Path
 import sys
 p=Path(sys.argv[1])/'static/index.html'
-s=p.read_text().replace('<title>TwitchdPrints Creator Hub</title>','<title>DEV — TwitchdPrints Creator Hub</title>').replace('<div class="nav-label">WORKSPACE</div>','<div class="nav-label dev-banner">DEVELOPMENT SANDBOX — TEST DATA</div>')
+s=p.read_text().replace('<title>Unbound</title>','<title>DEV — Unbound</title>').replace('<div class="nav-label">WORKSPACE</div>','<div class="nav-label dev-banner">DEVELOPMENT SANDBOX — TEST DATA</div>')
 p.write_text(s)
 with (p.parent/'style.css').open('a') as f: f.write('\n.dev-banner{background:#e4ac5b;color:#111116;padding:10px;border-radius:6px;font-weight:800}\n')
 PY2

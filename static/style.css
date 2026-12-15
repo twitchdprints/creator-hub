@@ -62,3 +62,14 @@
 
 /* V3.1.5 camera fields */
 .ai35-row{padding:12px;border:1px solid var(--line);border-radius:9px;margin:8px 0}.ai35-row textarea{width:100%;min-height:62px}.ai35-select{display:flex;align-items:center;gap:8px;margin-bottom:6px}.ai35-settings{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;padding-top:8px}.ai35-settings label{font-size:.8rem}.ai35-settings input{width:100%;margin-top:3px}.ai35-preset-tools{border:1px solid var(--line);padding:10px;border-radius:8px;margin-bottom:10px;display:flex;flex-direction:column;gap:8px}.ai35-shot-preview{border:1px solid var(--line);padding:9px;margin:8px 0;border-radius:8px}.ai34-film-edit-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:10px}.ai34-film-edit-fields{min-width:0}.ai34-film-edit-fields textarea{min-height:75px}
+
+/* Unbound V3.2.0-dev — identity pass; theme switching follows separately. */
+:root{--bg:#2b2d33;--sidebar:#222329;--panel:#33353d;--panel2:#3d4048;--line:#6e727a;--text:#f5f5f7;--muted:#d0cdd7;--accent:#c9bfe0;--purple:#c9bfe0;--darkpurple:#494052;--unbound-accent:#7a6b9c;--green:#a0e4be;--red:#ffb7c1}
+.brandmark{background:var(--bg);padding:0;letter-spacing:normal;flex:none;display:flex;align-items:center;justify-content:center}
+.brandmark img{display:block;background:var(--bg)}
+.brand strong{font-size:16px;letter-spacing:1.3px}.brand small{letter-spacing:.7px;font-size:9px}
+.field,input,select,textarea{background:#24262d}input::placeholder,textarea::placeholder{color:#b8b5c0}
+.nav-item.active{color:#f5f5f7}.btn.primary{color:#111111}.day.other{background:#24262d;color:#b8b5c0}.form-field label{color:var(--text)}
+footer{color:var(--muted)}.unbound-footer-slogan{font-size:12px;letter-spacing:normal;margin-bottom:6px;text-transform:none}
+.nav-label.dev-banner{display:block;background:#e4ac5b;color:#111116;padding:8px;border-radius:6px;font-weight:800;letter-spacing:.4px;margin:0 0 8px}
+@media(max-width:760px){.brand strong{font-size:14px}.brand small{font-size:8px}.nav-label.dev-banner{font-size:10px;padding:5px 8px}}
