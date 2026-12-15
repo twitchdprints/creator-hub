@@ -28,3 +28,7 @@ The HTTP regression test uses a temporary DB and a mocked OpenAI call. It does n
 ## Source and release policy
 
 This baseline was reconstructed from the original V2 release and subsequent V2.1, V3.0, V3.1.x upgrades and hotfixes. It is not a byte-for-byte copy of any live installation. Generic demo data and starter profile replace personalized examples. The application is still branded TwitchdPrints. Runtime data and credentials must never be committed. See SECURITY.md and ROADMAP.md. Review all staged files before committing. No public redistribution license has been selected.
+
+## Synthetic demo fixtures (DEV only)
+
+On `twitchd-dev`, as `devadmin`, stop `creator-hub-dev`, then run `python3 scripts/seed-demo.py` from the source repository and start the service again. This adds synthetic projects, gear, presets, events and channel history to the existing sandbox workspace, without overwriting records. Repeated runs skip existing fixture IDs. The script saves a private local SQLite backup, and does not contact external APIs. Do not use these figures as real analytics.
