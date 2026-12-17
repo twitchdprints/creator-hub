@@ -159,7 +159,7 @@ class Agent:
             text='\n'.join(c.get('text','') for item in result.get('output',[]) if item.get('type')=='message' for c in item.get('content',[]) if c.get('type')=='output_text').strip()
             if not text: raise AgentError('No text returned. Try a shorter request or another model.')
             self.info='Last AI response received '+now().isoformat()
-            response={'answer':text[:24000],'model':self.model,'inputTokens':inp,'outputTokens':out,'incomplete':result.get('status')=='incomplete'}
+            response={'answer':text[:24000],'model':self.model,'inputTokens':inp,'outputTokens':out,'incomplete':result.get('status')=='incomplete' or len(text)>24000}
             if 'chatId' in body:
                 try:
                     self.save_chat(body,q,mode,response['answer'],response['incomplete']);response['chatSaved']=True
@@ -184,10 +184,21 @@ class Agent:
             text+='\n[[TITLE]]\nDemo cinematic production\n[[END]]\n[[DESCRIPTION]]\nSynthetic sample plan for testing Creator Hub only.\n[[END]]\n[[SHOTCARDS]]\n'+'\n'.join(' | '.join(row) for row in rows)+'\n[[END]]\n[[CHECKLIST]]\nCheck camera settings\nPrepare lighting\nBack up footage\n[[END]]\n[[CALENDAR]]\n'+day.isoformat()+' | Planning | Demo planning | Test fixture\n'+(day+dt.timedelta(days=1)).isoformat()+' | Rest / Recovery | Rest day | No production scheduled\n[[END]]'
         else:
             text+='\n\n- Sample recommendation one\n- Sample recommendation two\n- Review actual equipment and analytics before real production.'
-        response={'answer':text,'model':'SIMULATED — fixed fixture','inputTokens':0,'outputTokens':0,'incomplete':False,'simulation':True}
+
+        # P0-001: deterministic incomplete-response fixture.
+        incomplete = q.strip().lower() == '[test] truncated production plan'
+        if incomplete:
+            text = (
+                '## SIMULATED TRUNCATION — TEST DATA\n'
+                '[[TITLE]]\nDemo incomplete production\n[[END]]\n'
+                '[[CALENDAR]]\n'
+                '2030-01-01 | Planning | Demo planning | Test\n'
+                '2030-01-02 | Filming'
+            )
+        response={'answer':text,'model':'SIMULATED — fixed fixture','inputTokens':0,'outputTokens':0,'incomplete':incomplete,'simulation':True}
         if 'chatId' in body:
             try:
-                self.save_chat(body,q,mode,text,False); response['chatSaved']=True
+                self.save_chat(body,q,mode,text,incomplete); response['chatSaved']=True
             except (AgentError,sqlite3.Error,ValueError): response['chatSaved']=False
         return response
     def weekly_once(self):

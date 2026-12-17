@@ -100,3 +100,43 @@ footer{color:var(--muted)}.unbound-footer-slogan{font-size:12px;letter-spacing:n
 .appearance-panel select{width:100%;min-height:44px}
 #unbound-appearance-status:empty{display:none}
 @media print{.appearance-panel{display:none}}
+
+/* Compact project shot editor */
+#modal.unbound-shot-editor {
+    width: min(900px, calc(100% - 24px));
+    max-height: calc(100dvh - 24px);
+    overscroll-behavior: contain;
+}
+.unbound-shot-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 12px;
+}
+.unbound-shot-grid .form-field {
+    min-width: 0;
+    margin-bottom: 10px;
+}
+.unbound-shot-grid input {
+    width: 100%;
+}
+#modal.unbound-shot-editor .modal-actions {
+    position: sticky;
+    bottom: 0;
+    background: var(--panel);
+    padding: 8px 0;
+    z-index: 2;
+}
+@media(max-width:600px) {
+    #modal.unbound-shot-editor {
+        padding: 12px;
+    }
+    #modal.unbound-shot-editor input {
+        font-size: 16px;
+        min-height: 44px;
+    }
+}
+@media(max-width:380px) {
+    .unbound-shot-grid {
+        grid-template-columns: 1fr;
+    }
+}

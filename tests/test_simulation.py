@@ -14,6 +14,17 @@ with tempfile.TemporaryDirectory() as td:
         lines=r['answer'].split('[[SHOTCARDS]]\n')[1].split('\n[[END]]')[0].splitlines()
         assert len(lines)==4 and all(len(line.split('|'))==20 for line in lines)
         assert 'Rest / Recovery' in r['answer']
+
+        partial = a.ask(dict(
+            body,
+            question='[TEST] Truncated production plan',
+            chatNew=False
+        ))
+        assert partial['incomplete'] is True
+        assert partial['simulation'] is True
+        assert partial['chatSaved'] is True
+        assert partial['outputTokens'] == 0
+        assert partial['answer'].endswith('| Filming')
         assert a.status()['dailyUsed']==0 and a.status()['monthlyUsed']==0
     with sqlite3.connect(path) as db:
         state=json.loads(db.execute('SELECT data FROM workspace WHERE id=1').fetchone()[0]); assert state['ai_chats'][0]['id']=='fixture'; assert db.execute('SELECT count(*) FROM ai_usage').fetchone()[0]==0

@@ -9,3 +9,9 @@ PYTHONPATH=. python3 tests/test_simulation.py
 PYTHONPATH=. python3 tests/test_demo.py
 
 node tests/test_theme.js
+
+node tests/test_ai_import.js
+
+node tests/test_calendar.js
+
+node tests/test_shot_editor.js

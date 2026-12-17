@@ -55,6 +55,79 @@ with tempfile.TemporaryDirectory() as td:
     assert req('/api/state',x,'PUT')[0]==409
     assert H.agent.status()['dailyUsed']==2
     backup.lock.acquire();backup.run();f=next((path.parent/'backups').glob('*.json'));saved=json.loads(f.read_text());assert saved['state']['ai_reports'];assert 'test-key' not in f.read_text()
+
+    # P0-001: incomplete responses must preserve project data.
+    _, before = req('/api/state')
+    H.agent.daily = 4  # Temporary test instance only.
+
+    def mock_incomplete(request, timeout):
+        return io.BytesIO(json.dumps({
+            'status': 'incomplete',
+            'incomplete_details': {
+                'reason': 'max_output_tokens'
+            },
+            'usage': {
+                'input_tokens': 22,
+                'output_tokens': 1400
+            },
+            'output': [{
+                'type': 'message',
+                'content': [{
+                    'type': 'output_text',
+                    'text': '[[CALENDAR]]\\n2030-01-01 | Filming'
+                }]
+            }]
+        }).encode())
+
+    body = {
+        'question': 'Continue production plan',
+        'mode': 'schedule',
+        'consent': True,
+        'workspace': True,
+        'chatId': 'test-chat',
+        'chatNew': False
+    }
+
+    with patch.object(agent30, 'urlopen', mock_incomplete):
+        code, result = req('/api/ai/ask', body)
+        assert code == 200, result
+        assert result['incomplete'] is True
+        assert result['chatSaved'] is True
+        assert '[Response reached output limit.]' not in result['answer']
+
+    def mock_oversized(request, timeout):
+        return io.BytesIO(json.dumps({
+            'status': 'completed',
+            'usage': {
+                'input_tokens': 22,
+                'output_tokens': 1400
+            },
+            'output': [{
+                'type': 'message',
+                'content': [{
+                    'type': 'output_text',
+                    'text': 'x' * 24001
+                }]
+            }]
+        }).encode())
+
+    with patch.object(agent30, 'urlopen', mock_oversized):
+        code, result = req('/api/ai/ask', body)
+        assert code == 200, result
+        assert result['incomplete'] is True
+        assert len(result['answer']) == 24000
+        assert result['chatSaved'] is True
+
+    _, after = req('/api/state')
+    assert before['state']['projects'] == after['state']['projects']
+    assert before['state']['events'] == after['state']['events']
+
+    turns = json.loads(after['state']['ai_chats'][0]['turns'])
+    assert len(turns) == 3
+    assert turns[-1]['answer'].endswith('[Response reached output limit.]')
+    assert server.valid_state(after['state'])
+    print('PASS backend truncation, saved drafts and project preservation')
+
     assert req('/api/logout',{})[0]==200;assert req('/api/ai/status')[0]==401
     srv.shutdown()
 print('PASS authenticated AI, consent, mocked Responses API, notes exclusion, request cap, weekly report, workspace persistence, stale-write protection, backup and logout')
