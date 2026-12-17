@@ -15,3 +15,5 @@ node tests/test_ai_import.js
 node tests/test_calendar.js
 
 node tests/test_shot_editor.js
+
+PYTHONPATH=. python3 tests/test_asset_versioning.py

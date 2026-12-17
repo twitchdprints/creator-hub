@@ -74,6 +74,56 @@ class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(ROOT / 'static'), **kwargs)
 
+
+    def send_head(self):
+        # Version JS and CSS URLs using their actual file contents.
+        path = urlsplit(self.path).path
+        pages = {
+            '/': 'index.html',
+            '/index.html': 'index.html',
+            '/worksheet34.html': 'worksheet34.html',
+        }
+
+        if path not in pages:
+            return super().send_head()
+
+        import hashlib
+        import io
+        import re
+
+        static = ROOT / 'static'
+
+        try:
+            html = (static / pages[path]).read_text(
+                encoding='utf-8'
+            )
+        except OSError:
+            self.send_error(404)
+            return None
+
+        pattern = re.compile(
+            r"""(\b(?:src|href)=["'])(/?(?:app\.js|v2\.js|v21\.js|v30\.js|theme\.js|style\.css|worksheet34\.js|worksheet34\.css))(["'])"""
+        )
+
+        def version_asset(match):
+            prefix, asset, suffix = match.groups()
+            data = (static / asset.lstrip('/')).read_bytes()
+            version = hashlib.sha256(data).hexdigest()[:16]
+            return f'{prefix}{asset}?v={version}{suffix}'
+
+        try:
+            html = pattern.sub(version_asset, html)
+        except OSError:
+            self.send_error(500, 'Static asset unavailable')
+            return None
+
+        body = html.encode('utf-8')
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/html; charset=utf-8')
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        return io.BytesIO(body)
+
     def end_headers(self):
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.send_header('X-Frame-Options', 'DENY')
