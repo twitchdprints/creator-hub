@@ -14,6 +14,7 @@ function section(start, end) {
 const notices = [];
 const context = vm.createContext({
     aiBusy: false,
+    ai32Current: () => null,
     aiLast: '',
     toast: message => notices.push(message),
     ai35Marked: () => {
@@ -32,7 +33,7 @@ vm.runInContext(
 );
 
 vm.runInContext(
-    section('function aiApproval(', "document.addEventListener('input'"),
+    section('function aiProjectApprovalScope(', "document.addEventListener('input'"),
     context
 );
 

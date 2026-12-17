@@ -17,3 +17,7 @@ node tests/test_calendar.js
 node tests/test_shot_editor.js
 
 PYTHONPATH=. python3 tests/test_asset_versioning.py
+
+PYTHONPATH=. python3 tests/test_project_assistant.py
+
+node tests/test_project_assistant_ui.js

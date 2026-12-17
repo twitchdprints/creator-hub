@@ -21,7 +21,7 @@ FIELDS = {
  'yt_videos': ['videoId','title','published','views','likes','comments','recordedAt'],
  'sessions': ['name','project','date','start','minutes','work','rest','notes'],
 }
-OPTIONAL = {'monetization':['studioDate'], 'presets':['stabilization','nd','mist','lut','focal','audio','orientation'], 'experiments':['imageA','imageB']}
+OPTIONAL = {'ai_chats':['projectId'], 'monetization':['studioDate'], 'presets':['stabilization','nd','mist','lut','focal','audio','orientation'], 'experiments':['imageA','imageB']}
 def extend(s):
     out={**s, **{k:s.get(k,[]) for k in FIELDS}}
     for k,fields in OPTIONAL.items():
@@ -35,6 +35,7 @@ def valid_extra(k,x):
         v=x.get(f,'')
         if v and (len(v)>550000 or not re.fullmatch(r'data:image/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+',v)): return False
     if k=='ai_chats':
+        if len(x.get('projectId',''))>200: return False
         if not 0<len(x['title'].strip())<=160 or len(x['updated'])>50 or len(x['turns'].encode('utf8'))>2_000_000: return False
         try: turns=json.loads(x['turns']); dt.datetime.fromisoformat(x['updated'])
         except (ValueError,TypeError): return False

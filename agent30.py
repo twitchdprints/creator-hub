@@ -53,6 +53,46 @@ def context(state, backup, notes=False):
         x[k].pop()
     return x
 
+def project_context(state, project_id, notes=False):
+    p=next(x for x in state['projects'] if x['id']==project_id)
+    result={
+        'project': {
+            k:clipped(p.get(k,'')) for k in
+            ['title','type','status','date']
+        },
+        'shots': [],
+        'checklist': [],
+        'coverage':'Selected project only; bounded shot and checklist data.'
+    }
+    if notes:
+        result['project']['description']=clipped(p.get('description'),3000)
+
+    fields=('focal','fps','shutter','aperture','lighting',
+            'movement','duration','body','lens','resolution',
+            'iso','wb','profile','focus','stabilization',
+            'orientation','preset','exposure','nd')
+
+    for shot in p.get('shots',[])[:60]:
+        camera=shot.get('camera') or {}
+        result['shots'].append({
+            'text':clipped(shot.get('text')),
+            'done':bool(shot.get('done')),
+            'camera':{k:clipped(camera.get(k),250) for k in fields}
+        })
+
+    for item in p.get('checklist',[])[:60]:
+        result['checklist'].append({
+            'text':clipped(item.get('text')),
+            'done':bool(item.get('done'))
+        })
+
+    while len(json.dumps(result,ensure_ascii=False))>36000:
+        key=max(('shots','checklist'),key=lambda k:len(json.dumps(result[k])))
+        if not result[key]: break
+        result[key].pop()
+
+    return result
+
 class AgentError(Exception): pass
 class Agent:
     def __init__(self,path,config,backup,*,simulate=False):
@@ -88,6 +128,15 @@ class Agent:
         if target is None and body.get('chatNew') is not True:
             raise AgentError('Conversation no longer exists. Refresh and select a chat.')
         if target is None and len(chats)>=60: raise AgentError('Conversation limit reached. Export and delete an old chat first.')
+        project_id=body.get('projectId',target.get('projectId','') if target else '')
+        if not isinstance(project_id,str) or len(project_id)>200:
+            raise AgentError('Invalid project identifier.')
+        if target is not None and project_id!=target.get('projectId',''):
+            raise AgentError('Conversation belongs to a different project.')
+        if project_id and not any(p['id']==project_id for p in state.get('projects',[])):
+            raise AgentError('Associated project no longer exists. Saved conversation is preserved.')
+        if project_id and body.get('experiment'):
+            raise AgentError('Thumbnail experiments require a general conversation.')
         turns=json.loads(target['turns']) if target else []
         if len(turns)>=40: raise AgentError('This conversation has 40 turns. Start a new chat.')
         return ident,target,turns
@@ -100,6 +149,7 @@ class Agent:
             turns.append({'question':q,'answer':text+('\n[Response reached output limit.]' if incomplete else ''),'mode':mode,'date':stamp})
             if target is None:
                 target={'id':ident,'title':' '.join(q.split())[:100],'updated':stamp,'turns':'[]'}
+                target['projectId']=body.get('projectId','')
                 s['ai_chats'].append(target)
             target['turns']=json.dumps(turns,ensure_ascii=False);target['updated']=stamp
             if sum(len(c['turns'].encode('utf8')) for c in s['ai_chats'])>2_000_000: raise AgentError('Saved conversation storage is full. Export and delete old chats.')
@@ -114,6 +164,8 @@ class Agent:
         return ident
     def ask(self,body):
         if not isinstance(body,dict): raise AgentError('Invalid request.')
+        if 'projectId' in body and 'chatId' not in body:
+            raise AgentError('Project conversations require a conversation identifier.')
         q=body.get('question',''); mode=body.get('mode','chat'); history=body.get('history',[])
         if not isinstance(q,str) or not q.strip() or len(q)>3000 or mode not in MODES: raise AgentError('Choose a mode and enter a question (maximum 3,000 characters).')
         if body.get('consent') is not True: raise AgentError('Explicit consent required to send selected data to OpenAI.')
@@ -124,8 +176,18 @@ class Agent:
             key=self.key()
             if not key: raise AgentError('AI key is not configured. Run setup-ai.py on the Pi.')
             with sqlite3.connect(self.path) as db: state=extend(json.loads(db.execute('SELECT data FROM workspace WHERE id=1').fetchone()[0]))
-            if 'chatId' in body: self.chat_target(state,body)
-            ctx=context(state,self.backup.status(),body.get('notes') is True) if body.get('workspace') is True else {'coverage':'Workspace sharing disabled.'}
+            project_id=''
+            if 'chatId' in body:
+                _,target,turns=self.chat_target(state,body)
+                project_id=target.get('projectId','') if target else body.get('projectId','')
+                if project_id:
+                    history=turns
+            if body.get('workspace') is not True:
+                ctx={'coverage':'Workspace sharing disabled.'}
+            elif project_id:
+                ctx=project_context(state,project_id,body.get('notes') is True)
+            else:
+                ctx=context(state,self.backup.status(),body.get('notes') is True)
             ctx['asOfUTC']=now().isoformat()
             workloads={'flexible':'Use the supplied preferences; do not assume availability.','recovery':'No required filming or editing; optional light planning only.','light':'At most two 20-minute work blocks on a production day.','moderate':'At most three 20-minute work blocks on a production day.','productive':'At most 90 minutes total work in short flexible blocks on a production day.'}
             level=body.get('workload','flexible')
