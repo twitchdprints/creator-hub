@@ -217,3 +217,77 @@ assert.equal(
 );
 
 console.log('PASS project approval destinations, general workflow and archived project isolation');
+
+// Conversation presentation must not mutate saved history.
+const orderStart = src.indexOf(
+    'let aiConversationOrder='
+);
+const orderEnd = src.indexOf(
+    'function aiPage(', orderStart
+);
+
+assert(orderStart >= 0 && orderEnd > orderStart);
+
+const orderStorage = new Map();
+const conversationPanel = {innerHTML:'',scrollTop:100};
+
+const history = [
+    {question:'FIRST_QUESTION',answer:'First answer',mode:'chat'},
+    {question:'SECOND_QUESTION',answer:'Second answer',mode:'chat'},
+    {question:'LATEST_QUESTION',answer:'Latest answer',mode:'chat'}
+];
+
+const originalHistory = JSON.stringify(history);
+
+const orderContext = vm.createContext({
+    aiHistory:history,
+    aiModes:{chat:'Ask anything'},
+    esc:String,
+    ai31Markdown:String,
+    ai32CleanAnswer:String,
+    ai32Incomplete:()=>false,
+    $:()=>conversationPanel,
+    localStorage:{
+        getItem:k=>orderStorage.get(k)||null,
+        setItem:(k,v)=>orderStorage.set(k,v)
+    }
+});
+
+vm.runInContext(
+    src.slice(orderStart,orderEnd),
+    orderContext
+);
+
+let html = orderContext.ai32ConversationMarkup();
+
+assert(html.indexOf('LATEST_QUESTION') <
+       html.indexOf('FIRST_QUESTION'));
+
+assert(html.includes('Latest exchange'));
+assert(html.includes('<details class="ai-turn">'));
+
+orderContext.ai32SetConversationOrder('oldest');
+
+html = conversationPanel.innerHTML;
+
+assert(html.indexOf('FIRST_QUESTION') <
+       html.indexOf('LATEST_QUESTION'));
+
+assert.equal(
+    orderStorage.get('unbound.conversation.order'),
+    'oldest'
+);
+
+assert.equal(conversationPanel.scrollTop,0);
+
+orderContext.ai32SetConversationOrder('newest');
+orderContext.ai32SetConversationOrder('invalid');
+
+assert.equal(
+    orderStorage.get('unbound.conversation.order'),
+    'newest'
+);
+
+assert.equal(JSON.stringify(history),originalHistory);
+
+console.log('PASS conversation ordering, collapsed history, saved preference and chronological data preservation');

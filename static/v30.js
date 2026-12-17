@@ -161,7 +161,80 @@ function ai32Export(){if(!aiHistory.length)return;const c=ai32Current(),title=c?
 function ai32Costs(x){const el=$('#ai32-cost');if(!el)return;ai32Status=x;const rates=state.ai_rates||[];let total=0,unpriced=0,unknown=0;const rows=(x.usageByModel||[]).map(m=>{const rate=rates.find(r=>r.model===m.model);const cost=rate?m.inputTokens*Number(rate.input)/1e6+m.outputTokens*Number(rate.output)/1e6:null;if(cost===null)unpriced++;else total+=cost;unknown+=m.unreported;return `<div class="ai32-cost-row"><span>${esc(m.model)} · ${m.inputTokens.toLocaleString()} in / ${m.outputTokens.toLocaleString()} out</span><strong>${cost===null?'Set rates':'$'+cost.toFixed(4)}</strong></div>`;});el.innerHTML=`<div class="ai32-cost-row"><strong>Estimated monthly cost (USD)</strong><strong>${rows.length&&unpriced===rows.length?'Not configured':'$'+total.toFixed(4)}${unpriced&&unpriced!==rows.length?' (partial)':''}</strong></div>${rows.join('')||'<p class="muted">No recorded usage this month.</p>'}<p class="muted small-text">${unknown?unknown+' request(s) without reported token counts. ':''}Based on manually entered rates and reported tokens; excludes caching discounts, other charges and unreported usage. Not your actual OpenAI bill.</p>`;}
 function ai32Rates(){if(aiBusy)return;const models=[...new Set([ai32Status?.model,...(ai32Status?.usageByModel||[]).map(x=>x.model),...(state.ai_rates||[]).map(x=>x.model)].filter(Boolean))];if(!models.length){toast('Refresh AI connection status first.',true);return;}openModal('API cost rates (USD per million tokens)',`<p class="muted">Enter current input and output rates from your OpenAI pricing page. Leave both blank for a model to omit its estimate. These do not change billing or request limits.</p>${models.map((m,i)=>{const r=state.ai_rates.find(x=>x.model===m);return `<h3>${esc(m)}</h3><div class="form-field"><label>Input USD / million</label><input type="number" min="0" max="100000" step="any" name="in${i}" value="${esc(r?.input||'')}"></div><div class="form-field"><label>Output USD / million</label><input type="number" min="0" max="100000" step="any" name="out${i}" value="${esc(r?.output||'')}"></div>`;}).join('')}`,async f=>{const next=[];for(let i=0;i<models.length;i++){const a=String(f['in'+i]??'').trim(),b=String(f['out'+i]??'').trim();if(!a&&!b)continue;if(!a||!b||![a,b].every(v=>Number.isFinite(Number(v))&&Number(v)>=0&&Number(v)<=100000)){toast('Enter both nonnegative rates, or leave both blank.',true);return false;}next.push({id:state.ai_rates.find(r=>r.model===models[i])?.id||uid(),model:models[i],input:a,output:b});}return update(s=>s.ai_rates=next,'Cost rates saved.');});}
 
-function aiPage(inProject=false){ai32Sync();return aiProjectBanner(inProject)+(inProject?'':head('AI CREATOR AGENT','Unbound AI','Plan, create and review your content with your personal AI assistant.'))+`<section class="panel"><div class="panel-head"><h2>AI connection & usage</h2><div><button class="btn ghost small" id="ai32-rates">Set cost rates</button> <button class="btn ghost small" id="ai-status-refresh">Refresh status</button></div></div><p id="ai-status" class="muted" role="status">Checking AI configuration…</p><p class="muted small-text">Uses the OpenAI API, not your ChatGPT subscription. Local request caps limit calls, not dollar spending. Data is sent to OpenAI only on consent or if weekly reports are enabled.</p><div id="ai32-cost"></div></section>${ai32Toolbar()}<div class="ai32-layout"><section class="panel"><div class="panel-head"><h2>Ask your creator assistant</h2><button class="btn ghost small" id="ai31-profile-edit">Creator profile</button></div><form id="ai-form"><div class="form-field"><label for="ai-mode">Assistant mode</label><select id="ai-mode">${Object.entries(aiModes).map(([k,v])=>`<option value="${k}" ${k===aiMode?'selected':''}>${v}</option>`).join('')}</select></div>${ai33Workload()}<div class="form-field"><label for="ai-question">Your request</label><textarea id="ai-question" maxlength="3000" rows="5" required placeholder="What should I film next?">${esc(aiQuestion)}</textarea></div><label><input type="checkbox" id="ai-workspace" ${aiWorkspace?'checked':''}> ${aiProjectScope?'Include selected project and its shots and checklist':'Include limited workspace summary'}</label><p class="muted small-text">${aiProjectScope?'Shares the selected project only, including bounded shot and checklist details.':'Project titles, gear, presets, scheduling, print and A/B test summaries, public analytics, Studio goals and backup statuses.'} No API keys, original footage or file paths.</p><label><input type="checkbox" id="ai31-profile-share" ${state.ai_profile.length?'':'disabled'}> Include saved creator profile</label><p class="muted small-text">Optional. Edit your profile above; it is not sent unless you select this box.</p><label><input type="checkbox" id="ai-notes" ${aiNotes?'checked':''}> Also include project descriptions and notes</label><div class="form-field"><label for="ai-experiment">A/B test images (thumbnail mode only; optional)</label><select id="ai-experiment"><option value="">Do not send images</option>${state.experiments.map(x=>`<option value="${esc(x.id)}" ${x.id===aiExperiment?'selected':''}>${esc(x.name)}</option>`).join('')}</select></div><label><input type="checkbox" id="ai-consent" required> I agree to send this request, recent conversation and selected data to OpenAI.</label><div class="card-bottom"><button class="btn primary" type="submit" ${aiBusy?'disabled':''}>${aiBusy?'Generating…':'Ask AI'}</button><button class="btn ghost" type="button" id="ai-clear" ${aiBusy?'disabled':''}>New chat</button></div></form></section><section class="panel"><h2>Conversation</h2><div id="ai-conversation" class="ai-conversation">${aiHistory.length?aiHistory.map(h=>`<div class="ai-turn"><strong>You · ${esc(aiModes[h.mode]||h.mode)}</strong><p>${esc(h.question)}</p><strong class="ai-accent">Creator assistant</strong><div class="ai-answer ai31-formatted">${ai31Markdown(ai32CleanAnswer(h.answer))}${ai32Incomplete(h.answer)?'<p class="muted" role="status">Incomplete response. Continue the conversation before importing.</p>':''}</div></div>`).join(''):'<p class="muted">Select a mode and ask a question. The assistant does not change records on its own.</p>'}</div><p id="ai-result" role="status" class="muted"></p>${aiLast?`<div class="card-bottom"><button class="btn ghost" id="ai31-copy">Copy response</button><button class="btn ghost" id="ai-save-report">Save response as report</button><button class="btn ghost" id="ai-approve">Add approved shots / checklist</button><button class="btn primary" id="ai33-plan">Review production plan</button></div>`:''}</section></div><section class="panel"><div class="panel-head"><h2>Saved creator reports</h2><div><button class="btn ghost small" type="button" id="ai33-empty">New production plan</button> <button class="btn ghost small" type="button" id="ai-import-paste">Import pasted tasks</button></div></div><p class="muted">Saved reports are included in workspace backups. Weekly reports are generated only if explicitly enabled during setup.</p>${state.ai_reports.slice().reverse().map(r=>`<article class="ai-turn"><div class="panel-head"><h3>${esc(r.title)}</h3><button class="btn danger small" data-ai-delete="${esc(r.id)}">Delete</button></div><p class="muted">${esc(r.date.slice(0,10))}</p><details><summary>Read report</summary><div class="ai-answer ai31-formatted">${ai31Markdown(r.text)}</div></details></article>`).join('')||'<p class="muted">No saved reports yet.</p>'}</section>`;}
+
+/* Conversation presentation only; saved history stays chronological. */
+let aiConversationOrder='newest';
+
+try{
+    if(localStorage.getItem('unbound.conversation.order')==='oldest')
+        aiConversationOrder='oldest';
+}catch{}
+
+function ai32ConversationMarkup(){
+    if(!aiHistory.length)
+        return '<p class="muted">Select a mode and ask a question. The assistant does not change records on its own.</p>';
+
+    const turns=aiHistory.map((h,i)=>({h,i}));
+
+    if(aiConversationOrder==='newest')turns.reverse();
+
+    return turns.map(({h,i})=>{
+        const latest=i===aiHistory.length-1;
+        const content=`<strong>You · ${esc(aiModes[h.mode]||h.mode)}</strong>
+            <p>${esc(h.question)}</p>
+            <strong class="ai-accent">Creator's Assistant</strong>
+            <div class="ai-answer ai31-formatted">
+                ${ai31Markdown(ai32CleanAnswer(h.answer))}
+                ${ai32Incomplete(h.answer)?'<p class="muted" role="status">Incomplete response. Continue the conversation before importing.</p>':''}
+            </div>`;
+
+        return latest
+            ? `<div class="ai-turn"><p class="muted small-text">Latest exchange</p>${content}</div>`
+            : `<details class="ai-turn"><summary>Earlier exchange · ${esc(h.question.slice(0,90))}</summary>${content}</details>`;
+    }).join('');
+}
+
+function ai32SetConversationOrder(value){
+    if(!['newest','oldest'].includes(value))return;
+
+    aiConversationOrder=value;
+
+    try{
+        localStorage.setItem('unbound.conversation.order',value);
+    }catch{}
+
+    const panel=$('#ai-conversation');
+
+    if(panel){
+        panel.innerHTML=ai32ConversationMarkup();
+        panel.scrollTop=0;
+    }
+}
+
+function aiPage(inProject=false){ai32Sync();return aiProjectBanner(inProject)+(inProject?'':head('AI-ASSISTED PRODUCTION',"Creator's Assistant",'Plan, create and review your content with your personal AI assistant.'))+`<section class="panel"><div class="panel-head"><h2>AI connection & usage</h2><div><button class="btn ghost small" id="ai32-rates">Set cost rates</button> <button class="btn ghost small" id="ai-status-refresh">Refresh status</button></div></div><p id="ai-status" class="muted" role="status">Checking AI configuration…</p><p class="muted small-text">Uses the OpenAI API, not your ChatGPT subscription. Local request caps limit calls, not dollar spending. Data is sent to OpenAI only on consent or if weekly reports are enabled.</p><div id="ai32-cost"></div></section>${ai32Toolbar()}<div class="ai32-layout"><section class="panel"><div class="panel-head"><h2>Ask your Creator's Assistant</h2><button class="btn ghost small" id="ai31-profile-edit">Creator profile</button></div><form id="ai-form"><div class="form-field"><label for="ai-mode">Assistant mode</label><select id="ai-mode">${Object.entries(aiModes).map(([k,v])=>`<option value="${k}" ${k===aiMode?'selected':''}>${v}</option>`).join('')}</select></div>${ai33Workload()}<div class="form-field"><label for="ai-question">Your request</label><textarea id="ai-question" maxlength="3000" rows="5" required placeholder="What should I film next?">${esc(aiQuestion)}</textarea></div><label><input type="checkbox" id="ai-workspace" ${aiWorkspace?'checked':''}> ${aiProjectScope?'Include selected project and its shots and checklist':'Include limited workspace summary'}</label><p class="muted small-text">${aiProjectScope?'Shares the selected project only, including bounded shot and checklist details.':'Project titles, gear, presets, scheduling, print and A/B test summaries, public analytics, Studio goals and backup statuses.'} No API keys, original footage or file paths.</p><label><input type="checkbox" id="ai31-profile-share" ${state.ai_profile.length?'':'disabled'}> Include saved creator profile</label><p class="muted small-text">Optional. Edit your profile above; it is not sent unless you select this box.</p><label><input type="checkbox" id="ai-notes" ${aiNotes?'checked':''}> Also include project descriptions and notes</label>${aiProjectScope?'':`<div class="form-field"><label for="ai-experiment">A/B test images (thumbnail mode only; optional)</label><select id="ai-experiment"><option value="">Do not send images</option>${state.experiments.map(x=>`<option value="${esc(x.id)}" ${x.id===aiExperiment?'selected':''}>${esc(x.name)}</option>`).join('')}</select></div>`}<label><input type="checkbox" id="ai-consent" required> I agree to send this request, recent conversation and selected data to OpenAI.</label><div class="card-bottom"><button class="btn primary" type="submit" ${aiBusy?'disabled':''}>${aiBusy?'Generating…':'Ask AI'}</button><button class="btn ghost" type="button" id="ai-clear" ${aiBusy?'disabled':''}>New chat</button></div></form></section><section class="panel"><div class="panel-head">
+    <h2>Conversation</h2>
+    <div class="form-field">
+        <label for="ai-conversation-order">Conversation order</label>
+        <select id="ai-conversation-order">
+            <option value="newest" ${aiConversationOrder==='newest'?'selected':''}>Newest first</option>
+            <option value="oldest" ${aiConversationOrder==='oldest'?'selected':''}>Oldest first</option>
+        </select>
+    </div>
+</div>
+<p id="ai-result" role="status" class="muted"></p>${aiLast?`<div class="ai-response-actions">
+    <p class="small-text"><strong>Import into your project</strong></p>
+    <div class="card-bottom" style="flex-wrap:wrap">
+        <button class="btn primary" id="ai-approve">Review &amp; Import Tasks</button>
+        <button class="btn ghost" id="ai33-plan">Review Production Plan</button>
+    </div>
+    <p class="muted small-text">Review shots and checklist items before adding them to your project. Nothing is imported until you confirm.</p>
+    <p class="small-text"><strong>Response actions</strong></p>
+    <div class="card-bottom" style="flex-wrap:wrap">
+        <button class="btn ghost" id="ai31-copy">Copy Response</button>
+        <button class="btn ghost" id="ai-save-report">Save as Report</button>
+    </div>
+</div>`:''}
+<div id="ai-conversation" class="ai-conversation">${ai32ConversationMarkup()}</div></section></div><section class="panel"><div class="panel-head"><h2>Saved creator reports</h2><div><button class="btn ghost small" type="button" id="ai33-empty">New production plan</button> <button class="btn ghost small" type="button" id="ai-import-paste">Import pasted tasks</button></div></div><p class="muted">Saved reports are included in workspace backups. Weekly reports are generated only if explicitly enabled during setup.</p>${state.ai_reports.slice().reverse().map(r=>`<article class="ai-turn"><div class="panel-head"><h3>${esc(r.title)}</h3><button class="btn danger small" data-ai-delete="${esc(r.id)}">Delete</button></div><p class="muted">${esc(r.date.slice(0,10))}</p><details><summary>Read report</summary><div class="ai-answer ai31-formatted">${ai31Markdown(r.text)}</div></details></article>`).join('')||'<p class="muted">No saved reports yet.</p>'}</section>`;}
 async function aiStatus(){const el=$('#ai-status');if(!el)return;try{const r=await fetch('/api/ai/status');const x=await r.json();if(!r.ok)throw Error(x.error||'Status unavailable');el.textContent=(x.configured?'Key configured':'API key not configured. Run setup-ai.py on your Pi.')+' · '+x.model+' · '+x.dailyUsed+'/'+x.dailyLimit+' requests today · '+x.monthlyUsed+'/'+x.monthlyLimit+' this month · '+x.monthlyInputTokens.toLocaleString()+' input / '+x.monthlyOutputTokens.toLocaleString()+' output tokens reported this month · Weekly report '+(x.weekly?'enabled':'off')+'. '+x.message;ai32Costs(x);if(x.simulation){el.textContent='SIMULATED AI — local fixed test fixtures. No OpenAI calls, no API credits. Weekly reports off.';const cost=$('#ai32-cost');if(cost)cost.textContent='Simulation is excluded from API usage and spending.';const consent=$('#ai-consent');if(consent?.parentElement?.lastChild)consent.parentElement.lastChild.textContent=' I agree to run a local simulated request (no data sent to OpenAI).';}}catch(e){el.textContent=e.message;}}
 function aiReset(){ai33Level='flexible';ai32Id='';ai32Draft='';ai32Search='';ai32Unsaved=false;ai32Status=null;aiHistory=[];aiLast='';aiQuestion='';aiExperiment='';aiNotes=false;}
 function aiApprovalLines(source){return source.split(/\r?\n/).map(x=>x.trim()).filter(x=>x&&!/^[-*_]{3,}$/.test(x)&&!/^#{1,6}\s/.test(x)).map(x=>{if(x.startsWith('|')){const cells=x.split('|').slice(1);if(cells[cells.length-1].trim()==='')cells.pop();const c=cells.map(v=>v.trim());if(!/^\d+$/.test(c[0]||''))return '';return 'Shot '+c[0]+': '+c.slice(1).filter(Boolean).join(' · ');}return x.replace(/^\s*(?:\d+[.)]|[-*])\s+/,'').replace(/^\[[ xX]\]\s*/, '');}).filter(Boolean);}
@@ -255,7 +328,10 @@ function aiApproval(source=aiLast){
 }
 
 document.addEventListener('input',e=>{if(e.target.id==='ai-question')aiQuestion=e.target.value;if(e.target.id==='ai32-search'){ai32Search=e.target.value;const c=$('#ai32-choose');if(c)c.innerHTML=ai32Options();}});
-document.addEventListener('change',e=>{const t=e.target;if(t.id==='ai32-choose'){ai32Select(t.value);return;}if(t.id==='ai-mode')aiMode=t.value;if(t.id==='ai-workspace')aiWorkspace=t.checked;if(t.id==='ai-notes')aiNotes=t.checked;if(t.id==='ai-experiment')aiExperiment=t.value;});
+document.addEventListener('change',e=>{const t=e.target;if(t.id==='ai-conversation-order'){
+        ai32SetConversationOrder(t.value);
+        return;
+    }if(t.id==='ai32-choose'){ai32Select(t.value);return;}if(t.id==='ai-mode')aiMode=t.value;if(t.id==='ai-workspace')aiWorkspace=t.checked;if(t.id==='ai-notes')aiNotes=t.checked;if(t.id==='ai-experiment')aiExperiment=t.value;});
 document.addEventListener('submit',async e=>{
  if(e.target.id!=='ai-form')return;e.preventDefault();if(aiBusy||!loaded)return;
  if(ai32Unsaved){toast('Export or save the unsaved response as a report, then start a new chat.',true);return;}

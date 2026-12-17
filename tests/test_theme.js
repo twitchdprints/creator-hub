@@ -18,10 +18,54 @@ f.media.matches=false; f.media.change(); assert.equal(f.theme(),'light');
 f.choose('dark'); assert.equal(f.stored(),'dark'); assert.equal(f.theme(),'dark');
 f.media.change(); assert.equal(f.theme(),'dark');
 assert.equal(fixture(f.stored(),false).theme(),'dark');
-f.choose('light'); assert.equal(f.icon.href,'/favicon-light.svg'); assert.equal(f.meta.content,'#F5F5F7');
+f.choose('light'); assert.equal(f.icon.href,'/favicon-light.svg'); assert.equal(f.meta.content,'#E8E6EC');
 assert.match(f.window.UnboundTheme.settingsPanel(), /value="light" selected/);
 f.choose('invalid'); assert.equal(f.theme(),'light');
 f.window.storage({key:'unbound.appearance',newValue:'system'}); assert.equal(f.select.value,'system');
 f=fixture('invalid',false); assert.equal(f.theme(),'light');
 f=fixture(null,true,true); f.choose('light'); assert.equal(f.theme(),'light'); assert.match(f.status.textContent,/session/);
 console.log('PASS theme selection, system changes, persistence, invalid values, cross-tab sync, blocked storage, favicon and metadata');
+
+
+// Dim mode and backward-compatible appearance preferences.
+f = fixture(null, true);
+assert.equal(f.meta.content, '#202126');
+
+f.choose('dim');
+assert.equal(f.theme(), 'dim');
+assert.equal(f.stored(), 'dim');
+assert.equal(f.meta.content, '#393840');
+assert.equal(f.icon.href, '/favicon.svg');
+assert.match(
+    f.window.UnboundTheme.settingsPanel(),
+    /value="dim" selected/
+);
+
+f.media.matches = false;
+f.media.change();
+assert.equal(f.theme(), 'dim');
+
+assert.equal(fixture('dim', false).theme(), 'dim');
+assert.equal(fixture('dim', true).theme(), 'dim');
+assert.equal(fixture('light', true).theme(), 'light');
+assert.equal(fixture('dark', false).theme(), 'dark');
+
+f.choose('system');
+assert.equal(f.theme(), 'light');
+
+f.media.matches = true;
+f.media.change();
+assert.equal(f.theme(), 'dark');
+
+f.window.storage({
+    key:'unbound.appearance',
+    newValue:'dim'
+});
+assert.equal(f.theme(), 'dim');
+
+f = fixture(null, true, true);
+f.choose('dim');
+assert.equal(f.theme(), 'dim');
+assert.match(f.status.textContent, /session/);
+
+console.log('PASS Dim mode, legacy preferences, system compatibility, persistence and browser metadata');
