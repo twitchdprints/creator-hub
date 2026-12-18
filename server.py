@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """TwitchdPrints Creator Hub — standard library only."""
+from contextlib import closing as _sqlite_closing
 import argparse
 import getpass, secrets, time, threading
 from http.cookies import SimpleCookie
@@ -67,7 +68,7 @@ def valid_state(s):
 
 def init_db(path):
     path.parent.mkdir(parents=True, exist_ok=True)
-    with sqlite3.connect(path) as db:
+    with _sqlite_closing(sqlite3.connect(path)) as db, db:
         db.execute('CREATE TABLE IF NOT EXISTS workspace (id INTEGER PRIMARY KEY CHECK(id=1), version INTEGER NOT NULL, data TEXT NOT NULL)')
         db.execute('INSERT OR IGNORE INTO workspace VALUES (1,0,?)', (json.dumps(EMPTY),))
 
@@ -221,7 +222,7 @@ class Handler(SimpleHTTPRequestHandler):
             try: return self.json_response(200,youtube_snapshot(self.config))
             except ValueError as e: return self.json_response(400,{'error':str(e)})
         if p == '/api/state':
-            with sqlite3.connect(self.db_path) as db:
+            with _sqlite_closing(sqlite3.connect(self.db_path)) as db, db:
                 version, data = db.execute('SELECT version,data FROM workspace WHERE id=1').fetchone()
             return self.json_response(200, {'version':version,'state':extend(json.loads(data))})
         if p not in ('/', '/index.html', '/app.js', '/v2.js', '/v21.js', '/v30.js', '/style.css', '/theme.js', '/favicon.svg', '/favicon-light.svg', '/worksheet34.html', '/worksheet34.js', '/worksheet34.css'):
@@ -250,7 +251,7 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.json_response(400, {'error':'Invalid workspace data.'})
         except (ValueError, UnicodeError):
             return self.json_response(400, {'error':'Invalid JSON.'})
-        with sqlite3.connect(self.db_path, timeout=10) as db:
+        with _sqlite_closing(sqlite3.connect(self.db_path, timeout=10)) as db, db:
             cur = db.execute('UPDATE workspace SET version=version+1,data=? WHERE id=1 AND version=?', (json.dumps(extend(body['state']),ensure_ascii=False),body['version']))
             if cur.rowcount != 1:
                 return self.json_response(409, {'error':'Another device changed the workspace. Refresh and try again.'})

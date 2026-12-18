@@ -1,4 +1,5 @@
 """Project conversation isolation and persistence tests."""
+from contextlib import closing as _sqlite_closing
 
 import io
 import json
@@ -52,14 +53,14 @@ with tempfile.TemporaryDirectory() as td:
     })
 
     def store(state):
-        with sqlite3.connect(path) as db:
+        with _sqlite_closing(sqlite3.connect(path)) as db, db:
             db.execute(
                 'UPDATE workspace SET version=version+1,data=? WHERE id=1',
                 (json.dumps(state),)
             )
 
     def load():
-        with sqlite3.connect(path) as db:
+        with _sqlite_closing(sqlite3.connect(path)) as db, db:
             return json.loads(db.execute(
                 'SELECT data FROM workspace WHERE id=1'
             ).fetchone()[0])

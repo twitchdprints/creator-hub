@@ -1,4 +1,5 @@
 """Creator Hub AI assistant. Only the fixed OpenAI endpoint is used; no tools or shell access."""
+from contextlib import closing as _sqlite_closing
 import datetime as dt
 import json, os, re, sqlite3, threading, time, uuid
 from pathlib import Path
@@ -104,16 +105,16 @@ class Agent:
         self.output=max(256,min(4000,int(config.get('ai_max_output_tokens',1400))))
         self.simulate=simulate is True
         self.weekly=not self.simulate and config.get('ai_weekly_report',False) is True
-        with sqlite3.connect(self.path) as db:
+        with _sqlite_closing(sqlite3.connect(self.path)) as db, db:
             db.execute('CREATE TABLE IF NOT EXISTS ai_usage (id TEXT PRIMARY KEY, day TEXT NOT NULL, model TEXT NOT NULL, input_tokens INTEGER, output_tokens INTEGER)')
     def key(self):
         try: return self.key_path.read_text(encoding='utf8').strip()
         except OSError: return ''
     def status(self):
         d=now().date().isoformat()
-        with sqlite3.connect(self.path) as db:
+        with _sqlite_closing(sqlite3.connect(self.path)) as db, db:
             day,month,inp,out=db.execute('SELECT count(CASE WHEN day=? THEN 1 END),count(*),coalesce(sum(input_tokens),0),coalesce(sum(output_tokens),0) FROM ai_usage WHERE substr(day,1,7)=?',(d,d[:7])).fetchone()
-        with sqlite3.connect(self.path) as db:
+        with _sqlite_closing(sqlite3.connect(self.path)) as db, db:
             by_model=[{'model':m,'inputTokens':i,'outputTokens':o,'unreported':u} for m,i,o,u in db.execute('SELECT model,coalesce(sum(input_tokens),0),coalesce(sum(output_tokens),0),sum(CASE WHEN input_tokens IS NULL OR output_tokens IS NULL THEN 1 ELSE 0 END) FROM ai_usage WHERE substr(day,1,7)=? GROUP BY model ORDER BY model',(d[:7],))]
         if self.simulate:
             return {'simulation':True,'usageByModel':[],'configured':True,'model':'SIMULATED — fixed fixture','dailyUsed':0,'dailyLimit':self.daily,'monthlyUsed':0,'monthlyLimit':self.monthly,'monthlyInputTokens':0,'monthlyOutputTokens':0,'maxOutputTokens':self.output,'weekly':False,'message':'No external AI requests or charges.','busy':self.lock.locked()}
@@ -141,7 +142,7 @@ class Agent:
         if len(turns)>=40: raise AgentError('This conversation has 40 turns. Start a new chat.')
         return ident,target,turns
     def save_chat(self,body,q,mode,text,incomplete):
-        with sqlite3.connect(self.path,timeout=10) as db:
+        with _sqlite_closing(sqlite3.connect(self.path,timeout=10)) as db, db:
             db.execute('BEGIN IMMEDIATE')
             s=extend(json.loads(db.execute('SELECT data FROM workspace WHERE id=1').fetchone()[0]))
             ident,target,turns=self.chat_target(s,body)
@@ -156,7 +157,7 @@ class Agent:
             db.execute('UPDATE workspace SET version=version+1,data=? WHERE id=1',(json.dumps(s,ensure_ascii=False),))
     def reserve(self):
         d=now().date().isoformat(); ident=uuid.uuid4().hex
-        with sqlite3.connect(self.path,timeout=10) as db:
+        with _sqlite_closing(sqlite3.connect(self.path,timeout=10)) as db, db:
             db.execute('BEGIN IMMEDIATE')
             day,month=db.execute('SELECT count(CASE WHEN day=? THEN 1 END),count(*) FROM ai_usage WHERE substr(day,1,7)=?',(d,d[:7])).fetchone()
             if day>=self.daily or month>=self.monthly: raise AgentError('Local AI request limit reached. No request sent.')
@@ -175,7 +176,7 @@ class Agent:
                 return self.simulated_response(body,q,mode)
             key=self.key()
             if not key: raise AgentError('AI key is not configured. Run setup-ai.py on the Pi.')
-            with sqlite3.connect(self.path) as db: state=extend(json.loads(db.execute('SELECT data FROM workspace WHERE id=1').fetchone()[0]))
+            with _sqlite_closing(sqlite3.connect(self.path)) as db, db: state=extend(json.loads(db.execute('SELECT data FROM workspace WHERE id=1').fetchone()[0]))
             project_id=''
             if 'chatId' in body:
                 _,target,turns=self.chat_target(state,body)
@@ -217,7 +218,7 @@ class Agent:
                 raise AgentError({401:'OpenAI rejected the API key. Check the key in setup-ai.py.',403:'OpenAI denied access to this model or project.',429:'OpenAI quota or rate limit reached. Check billing and limits.',400:'OpenAI rejected the request. Check model availability and settings.'}.get(e.code,'OpenAI request failed (HTTP '+str(e.code)+').')) from None
             except (URLError,TimeoutError,OSError,ValueError): raise AgentError('AI network or response error. Check Pi internet access.') from None
             usage=result.get('usage') or {}; inp=usage.get('input_tokens'); out=usage.get('output_tokens')
-            with sqlite3.connect(self.path) as db: db.execute('UPDATE ai_usage SET input_tokens=?,output_tokens=? WHERE id=?',(inp if type(inp) is int else None,out if type(out) is int else None,rid))
+            with _sqlite_closing(sqlite3.connect(self.path)) as db, db: db.execute('UPDATE ai_usage SET input_tokens=?,output_tokens=? WHERE id=?',(inp if type(inp) is int else None,out if type(out) is int else None,rid))
             text='\n'.join(c.get('text','') for item in result.get('output',[]) if item.get('type')=='message' for c in item.get('content',[]) if c.get('type')=='output_text').strip()
             if not text: raise AgentError('No text returned. Try a shorter request or another model.')
             self.info='Last AI response received '+now().isoformat()
@@ -230,7 +231,7 @@ class Agent:
         finally: self.lock.release()
     def simulated_response(self,body,q,mode):
         # Fixed synthetic fixture; never builds a provider request or reserves API usage.
-        with sqlite3.connect(self.path) as db:
+        with _sqlite_closing(sqlite3.connect(self.path)) as db, db:
             state=extend(json.loads(db.execute('SELECT data FROM workspace WHERE id=1').fetchone()[0]))
         if 'chatId' in body: self.chat_target(state,body)
         if body.get('workload','flexible') not in ('flexible','recovery','light','moderate','productive'):
@@ -265,11 +266,11 @@ class Agent:
         return response
     def weekly_once(self):
         week=now().strftime('%G-W%V')
-        with sqlite3.connect(self.path) as db:
+        with _sqlite_closing(sqlite3.connect(self.path)) as db, db:
             s=extend(json.loads(db.execute('SELECT data FROM workspace WHERE id=1').fetchone()[0]))
         if any(x.get('week')==week for x in s['ai_reports']): return
         result=self.ask({'question':'Prepare this week’s report from available workspace data. Identify missing historical baselines.','mode':'report','consent':True,'workspace':True})
-        with sqlite3.connect(self.path,timeout=10) as db:
+        with _sqlite_closing(sqlite3.connect(self.path,timeout=10)) as db, db:
             db.execute('BEGIN IMMEDIATE'); s=extend(json.loads(db.execute('SELECT data FROM workspace WHERE id=1').fetchone()[0]))
             if any(x.get('week')==week for x in s['ai_reports']): return
             s['ai_reports'].append({'id':uuid.uuid4().hex,'date':now().isoformat(),'week':week,'title':'Weekly creator report','text':result['answer']})

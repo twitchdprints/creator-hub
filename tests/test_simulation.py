@@ -1,4 +1,5 @@
 """Verify offline AI fixtures without a key or provider access."""
+from contextlib import closing as _sqlite_closing
 import tempfile, pathlib, sqlite3, json
 from unittest.mock import patch
 import server, agent30, modules
@@ -26,7 +27,7 @@ with tempfile.TemporaryDirectory() as td:
         assert partial['outputTokens'] == 0
         assert partial['answer'].endswith('| Filming')
         assert a.status()['dailyUsed']==0 and a.status()['monthlyUsed']==0
-    with sqlite3.connect(path) as db:
+    with _sqlite_closing(sqlite3.connect(path)) as db, db:
         state=json.loads(db.execute('SELECT data FROM workspace WHERE id=1').fetchone()[0]); assert state['ai_chats'][0]['id']=='fixture'; assert db.execute('SELECT count(*) FROM ai_usage').fetchone()[0]==0
     assert not agent30.Agent(path,{},modules.BackupWorker(path,{})).status().get('simulation',False)
 print('PASS offline fixtures, no key, consent, structured shots, saved chat, no API calls or usage, simulation disabled by default')

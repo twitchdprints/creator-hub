@@ -1,4 +1,5 @@
 """V2.1 public YouTube collection; no new credentials or dependencies."""
+from contextlib import closing as _sqlite_closing
 import datetime as dt, json, sqlite3, threading, time, uuid
 from urllib.parse import urlencode
 from urllib.request import urlopen
@@ -48,7 +49,7 @@ class YoutubeWorker:
     def run(self):
         try:
             daily,videos=collect(self.config)
-            with sqlite3.connect(self.path,timeout=15) as db:
+            with _sqlite_closing(sqlite3.connect(self.path,timeout=15)) as db, db:
                 db.execute('BEGIN IMMEDIATE')
                 raw=db.execute('SELECT data FROM workspace WHERE id=1').fetchone()[0]; state=extend(json.loads(raw))
                 # One latest public sample per UTC date; preserve all manual V2 snapshots.
@@ -63,7 +64,7 @@ class YoutubeWorker:
         def loop():
             while True:
                 try:
-                    with sqlite3.connect(self.path) as db:
+                    with _sqlite_closing(sqlite3.connect(self.path)) as db, db:
                         s=extend(json.loads(db.execute('SELECT data FROM workspace WHERE id=1').fetchone()[0]))
                     latest=max((x.get('recordedAt','') for x in s['yt_daily']),default='')
                     due=not latest or (dt.datetime.now(dt.timezone.utc)-dt.datetime.fromisoformat(latest)).total_seconds()>=86400

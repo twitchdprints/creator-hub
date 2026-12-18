@@ -1,11 +1,12 @@
 """Run in a patched V3 source directory (uses a temporary database, mock API)."""
+from contextlib import closing as _sqlite_closing
 import tempfile, pathlib, json, sqlite3, threading, urllib.request, urllib.error, http.cookiejar, io
 import server, agent30, modules
 from http.server import ThreadingHTTPServer
 from unittest.mock import patch
 with tempfile.TemporaryDirectory() as td:
     path=pathlib.Path(td)/'creator-hub.sqlite3'; server.init_db(path); modules.set_password(path,'test-password-123')
-    with sqlite3.connect(path) as db:
+    with _sqlite_closing(sqlite3.connect(path)) as db, db:
         raw={'projects':[{'id':'p','title':'Existing project','type':'YouTube Short','status':'Editing','date':'2030-01-01','description':'PRIVATE NOTE','shots':[],'checklist':[]}],'equipment':[{'id':'e','name':'R50 V','category':'Camera','condition':'Ready','notes':'PRIVATE GEAR NOTE'}],'events':[]}
         db.execute('UPDATE workspace SET data=?',(json.dumps(raw),))
     (path.parent/'ai-key.txt').write_text('test-key-not-real')
