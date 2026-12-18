@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Add synthetic, repeatable fixtures to the dedicated stopped DEV workspace."""
+from contextlib import closing as _sqlite_closing
 import datetime as dt
 import json
 import os
@@ -34,7 +35,7 @@ def fixtures(today):
 
 
 def seed(db_path,today):
-    with sqlite3.connect(db_path,timeout=10) as db:
+    with _sqlite_closing(sqlite3.connect(db_path,timeout=10)) as db, db:
         db.execute('BEGIN IMMEDIATE')
         version,raw=db.execute('SELECT version,data FROM workspace WHERE id=1').fetchone()
         state=extend(json.loads(raw))
@@ -61,7 +62,7 @@ def main():
     if service.returncode or service.stdout.strip()!='inactive': raise SystemExit('Stop creator-hub-dev before loading fixtures.')
     backup=db.with_name('before-demo-'+dt.datetime.now().strftime('%Y%m%d-%H%M%S-%f')+'.sqlite3')
     os.umask(0o077)
-    with sqlite3.connect(db) as src, sqlite3.connect(backup) as dest: src.backup(dest)
+    with _sqlite_closing(sqlite3.connect(db)) as src, src, _sqlite_closing(sqlite3.connect(backup)) as dest, dest: src.backup(dest)
     print('Private sandbox database backup:',backup)
     print('Added:',seed(db,dt.date.today()))
     print('Existing records preserved; no external requests made.')

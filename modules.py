@@ -1,4 +1,5 @@
 """V2 workspace validation, password storage and backup worker."""
+from contextlib import closing as _sqlite_closing
 import datetime as dt
 import hashlib, hmac, json, os, secrets, sqlite3, subprocess, threading, time, re
 from pathlib import Path
@@ -75,15 +76,15 @@ def valid_extra(k,x):
 def set_password(path,password):
     if len(password)<12: raise ValueError('Use at least 12 characters.')
     salt=secrets.token_hex(16); digest=hashlib.pbkdf2_hmac('sha256',password.encode(),bytes.fromhex(salt),600000).hex()
-    with sqlite3.connect(path) as db:
+    with _sqlite_closing(sqlite3.connect(path)) as db, db:
         db.execute('CREATE TABLE IF NOT EXISTS auth (id INTEGER PRIMARY KEY CHECK(id=1), salt TEXT NOT NULL, digest TEXT NOT NULL)')
         db.execute('INSERT OR REPLACE INTO auth VALUES(1,?,?)',(salt,digest))
 def password_exists(path):
-    with sqlite3.connect(path) as db:
+    with _sqlite_closing(sqlite3.connect(path)) as db, db:
         db.execute('CREATE TABLE IF NOT EXISTS auth (id INTEGER PRIMARY KEY CHECK(id=1), salt TEXT NOT NULL, digest TEXT NOT NULL)')
         return db.execute('SELECT 1 FROM auth').fetchone() is not None
 def verify_password(path,password):
-    with sqlite3.connect(path) as db: row=db.execute('SELECT salt,digest FROM auth WHERE id=1').fetchone()
+    with _sqlite_closing(sqlite3.connect(path)) as db, db: row=db.execute('SELECT salt,digest FROM auth WHERE id=1').fetchone()
     if not row: return False
     d=hashlib.pbkdf2_hmac('sha256',password.encode(),bytes.fromhex(row[0]),600000).hex()
     return hmac.compare_digest(d,row[1])
@@ -105,7 +106,7 @@ class BackupWorker:
     def run(self):
         results={}; stamp=dt.datetime.now(dt.timezone.utc); name='creator-hub-'+stamp.strftime('%Y%m%dT%H%M%S%fZ')+'.json'
         try:
-            with sqlite3.connect(self.path) as db: data=json.loads(db.execute('SELECT data FROM workspace WHERE id=1').fetchone()[0])
+            with _sqlite_closing(sqlite3.connect(self.path)) as db, db: data=json.loads(db.execute('SELECT data FROM workspace WHERE id=1').fetchone()[0])
             payload=json.dumps({'format':'twitchdprints-creator-hub','version':3,'exportedAt':stamp.isoformat(),'state':extend(data)},ensure_ascii=False,indent=2)
             local=self.path.parent/'backups'; local.mkdir(exist_ok=True); f=local/name
             f.write_text(payload,encoding='utf8'); results['Local']='OK'
