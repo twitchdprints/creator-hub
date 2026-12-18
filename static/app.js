@@ -80,8 +80,149 @@ function detail(id){const p=state.projects.find(x=>x.id===id);if(!p)return head(
         aria-expanded="${aiProjectOpen&&aiProjectScope===p.id}">
         Creator's Assistant
     </button> ${btn('Edit project','edit-project','ghost',p.id)} ${btn('Delete','delete-project','danger',p.id)}</div></div><div class="split"><section class="panel"><div class="panel-head"><h2>Project notes</h2></div><p class="detail-note muted">${esc(p.description||'Add notes, creative direction or a video outline.')}</p></section><section class="panel"><div class="panel-head"><h2>Production status</h2></div><select id="detail-status" data-id="${esc(p.id)}" aria-label="Production status">${options(statuses,p.status)}</select>${progress(p)}</section></div><div class="split">${tasks(p,'shots','Shot list','Add a shot…')}${tasks(p,'checklist','Filming checklist','Add a checklist item…')}</div>`;}
-function equipmentCards(){const a=state.equipment.filter(x=>(equipFilter==='All'||x.category===equipFilter)&&`${x.name} ${x.notes}`.toLowerCase().includes(equipSearch.toLowerCase()));return a.length?`<div class="card-grid">${a.map(x=>`<article class="equipment-card"><div class="card-top"><span class="metric-icon">${icon('equipment')}</span><span class="status">${esc(x.condition)}</span></div><h2>${esc(x.name)}</h2><span class="muted small-text">${esc(x.category)}</span><p class="card-description">${esc(x.notes||'No notes added.')}</p><div class="card-bottom">${btn('Edit item','edit-equipment','ghost',x.id)}${btn('Delete','delete-equipment','danger',x.id)}</div></article>`).join('')}</div>`:empty('equipment','No matching equipment',state.equipment.length?'Try changing your search or filter.':'Catalog your cameras, lenses, lights and other gear.',btn('+ Add gear','new-equipment','ghost small'));}
-function equipment(){return head('GEAR LIBRARY','Equipment inventory','Keep track of your gear, condition and notes.',btn('+ Add gear','new-equipment'))+`<div class="toolbar">${btn('Manage categories','21-categories','ghost')} ${btn('Bulk import','21-import','ghost','equipment')}</div><div class="toolbar"><input class="search" id="equipment-search" aria-label="Search equipment" placeholder="Search equipment…" value="${esc(equipSearch)}"><select id="equipment-filter" aria-label="Filter equipment category">${options(['All',...equipmentCategories()],equipFilter)}</select></div><div id="equipment-results">${equipmentCards()}</div>`;}
+// Equipment investment calculations
+function gearCostCents(value){
+  if(value===undefined||value===null)return null;
+  const s=String(value).trim();
+  if(!s)return null;
+  if(!/^\d{1,9}(?:\.\d{1,2})?$/.test(s))return null;
+  const [whole,fraction='']=s.split('.');
+  return Number(whole)*100+Number(fraction.padEnd(2,'0'));
+}
+
+function gearMoney(cents){
+  return new Intl.NumberFormat('en-US',{
+    style:'currency',
+    currency:'USD'
+  }).format(cents/100);
+}
+
+function gearInvestment(items){
+  const categories=new Map();
+  let total=0,missing=0,priced=0;
+
+  for(const item of items){
+    const name=item.category||'Uncategorized';
+    if(!categories.has(name)){
+      categories.set(name,{
+        name,count:0,total:0,missing:0
+      });
+    }
+
+    const row=categories.get(name);
+    const cents=gearCostCents(item.purchaseCost);
+    row.count++;
+
+    if(cents===null){
+      missing++;
+      row.missing++;
+    }else{
+      total+=cents;
+      row.total+=cents;
+      priced++;
+    }
+  }
+
+  return {
+    total,missing,priced,
+    count:items.length,
+    categories:[...categories.values()]
+      .sort((a,b)=>a.name.localeCompare(b.name))
+  };
+}
+
+let gearPriceFilter='all';
+
+function gearMatchesPrice(item,mode){
+  const recorded=gearCostCents(item.purchaseCost)!==null;
+  return mode==='all'||
+    (mode==='missing'&&!recorded)||
+    (mode==='priced'&&recorded);
+}
+
+function gearInvestmentPanel(){
+  const data=gearInvestment(state.equipment);
+
+  return `<section class="panel investment-panel"
+    aria-labelledby="investment-heading">
+    <div class="panel-head">
+      <h2 id="investment-heading">Equipment investment</h2>
+      <span class="muted small-text">USD · All equipment</span>
+    </div>
+
+    <div class="investment-summary">
+      <button type="button" class="investment-action"
+        data-gear-mode="all">
+        <span class="muted small-text">Total investment</span>
+        <strong class="investment-total">${gearMoney(data.total)}</strong>
+      </button>
+      <button type="button" class="investment-action"
+        data-gear-mode="all">
+        <span class="muted small-text">Equipment items</span>
+        <strong>${data.count}</strong>
+      </button>
+      <button type="button" class="investment-action"
+        data-gear-mode="priced">
+        <span class="muted small-text">Prices recorded</span>
+        <strong>${data.priced}</strong>
+      </button>
+      <button type="button" class="investment-action"
+        data-gear-mode="missing">
+        <span class="muted small-text">Missing prices</span>
+        <strong>${data.missing}</strong>
+      </button>
+    </div>
+
+    ${data.categories.length?`
+      <div class="investment-categories">
+      ${data.categories.map(c=>`
+        <button type="button"
+          class="investment-category investment-action"
+          data-gear-category="${esc(c.name)}"
+          aria-pressed="${equipFilter===c.name}">
+
+          <div>
+            <strong>${esc(c.name)}</strong>
+            <small>
+              ${c.count} item${c.count===1?'':'s'}
+              ${c.missing?' · '+c.missing+' unpriced':''}
+            </small>
+          </div>
+          <strong class="investment-amount">
+            ${c.count===c.missing?'—':gearMoney(c.total)}
+          </strong>
+        </button>
+      `).join('')}
+      </div>`:''}
+
+    ${data.missing?`
+      <p class="muted small-text investment-note">
+        Totals include recorded purchase costs only.
+      </p>`:''}
+  </section>`;
+}
+
+function equipmentCards(){const a=state.equipment.filter(x=>gearMatchesPrice(x,gearPriceFilter)&&(equipFilter==='All'||(x.category||'Uncategorized')===equipFilter)&&`${x.name} ${x.notes}`.toLowerCase().includes(equipSearch.toLowerCase()));
+const filtered=gearInvestment(a);
+const labels=[];
+if(equipFilter!=='All')labels.push(equipFilter);
+if(gearPriceFilter==='missing')labels.push('Missing prices');
+if(gearPriceFilter==='priced')labels.push('Prices recorded');
+if(equipSearch)labels.push('Search results');
+
+const summary=`<div class="gear-filter-summary">
+  <div role="status" aria-live="polite">
+    <strong>${esc(labels.join(' · ')||'All equipment')}</strong>
+    <small>${a.length} item${a.length===1?'':'s'} ·
+    ${filtered.priced?gearMoney(filtered.total)+' invested':'No recorded costs'}</small>
+  </div>
+  ${labels.length?'<button type="button" class="btn ghost small" data-gear-mode="clear">Clear filters</button>':''}
+</div>`;
+
+return summary+(a.length?`<div class="card-grid">${a.map(x=>`<article class="equipment-card"><div class="card-top"><span class="metric-icon">${icon('equipment')}</span><span class="status">${esc(x.condition)}</span></div><h2>${esc(x.name)}</h2><span class="muted small-text">${esc(x.category)}</span>
+<div class="gear-purchase-cost">${gearCostCents(x.purchaseCost)===null?'<span class="muted small-text">Price not recorded</span>':gearMoney(gearCostCents(x.purchaseCost))}</div>
+<p class="card-description">${esc(x.notes||'No notes added.')}</p><div class="card-bottom">${btn('Edit item','edit-equipment','ghost',x.id)}${btn('Delete','delete-equipment','danger',x.id)}</div></article>`).join('')}</div>`:empty('equipment','No matching equipment',state.equipment.length?'Try changing your search or filter.':'Catalog your cameras, lenses, lights and other gear.',btn('+ Add gear','new-equipment','ghost small')));}
+function equipment(){return head('GEAR LIBRARY','Equipment inventory','Keep track of your gear, condition and notes.',btn('+ Add gear','new-equipment'))+gearInvestmentPanel()+`<div class="toolbar">${btn('Manage categories','21-categories','ghost')} ${btn('Bulk import','21-import','ghost','equipment')}</div><div class="toolbar"><input class="search" id="equipment-search" aria-label="Search equipment" placeholder="Search equipment…" value="${esc(equipSearch)}"><select id="equipment-filter" aria-label="Filter equipment category">${options(['All',...equipmentCategories()],equipFilter)}</select></div><div id="equipment-results">${equipmentCards()}</div>`;}
 function calendar(){const y=month.getFullYear(),m=month.getMonth(),first=new Date(y,m,1),start=new Date(y,m,1-first.getDay()),all=entries().filter(e=>ai34Filter==='All'||ai34Category(e)===ai34Filter),days=Array.from({length:42},(_,i)=>new Date(start.getFullYear(),start.getMonth(),start.getDate()+i));const monthEvents=all.filter(e=>e.date.startsWith(`${y}-${String(m+1).padStart(2,'0')}`));return head('SCHEDULING','Content calendar','See publish dates, filming sessions and production milestones.',btn('+ Add event','new-event'))+`<section class="panel calendar-panel"><div class="panel-head"><div class="calendar-controls"><button class="icon-btn" data-action="prev-month" aria-label="Previous month">‹</button><h2>${first.toLocaleDateString(undefined,{month:'long',year:'numeric'})}</h2><button class="icon-btn" data-action="next-month" aria-label="Next month">›</button></div>${btn('Today','today-month','ghost small')}</div>${ai34CalendarTools()}<div class="calendar-grid">${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(d=>`<div class="weekday">${d}</div>`).join('')}${days.map(d=>{const key=dateKey(d);return `<div class="day ${d.getMonth()!==m?'other':''} ${key===today()?'today':''}"><button class="daynum" data-action="new-event" data-id="${key}" aria-label="Add event on ${key}">${d.getDate()}</button>${all.filter(e=>e.date===key).map(e=>`<button class="event-chip ${e.project?'':'custom'} ${ai34Color(e)}" title="${esc(e.title)}" data-action="${e.project?'open-project':e.session?'v2-edit':'edit-event'}" data-id="${esc(e.session?'sessions:'+e.id:e.id)}">${esc(e.title)}</button>`).join('')}</div>`;}).join('')}</div></section><section class="panel agenda"><div class="panel-head"><h2>Monthly agenda</h2><span class="muted small-text">${monthEvents.length} scheduled</span></div>${monthEvents.length?monthEvents.map(eventRow).join(''):empty('calendar','No scheduled content','Click a day to add an event or assign a publish date to a project.')}</section>`;}
 function settings(){return head('WORKSPACE','Settings & backups','Your data stays on the computer hosting Unbound.')+`<div class="notice">Password login is enabled; HTTP is not encrypted. Use a trusted private network only. Never expose port 8787 directly to the internet.</div><div class="settings-grid">${UnboundTheme.settingsPanel()}<section class="panel"><div class="panel-head"><h2>Export workspace</h2></div><p>Download a JSON backup of all workspace modules (excluding credentials).</p>${btn('Download backup','export')}</section><section class="panel"><div class="panel-head"><h2>Restore workspace</h2></div><p>Import a previously exported backup. V2.1 backups replace all workspace records; older backups replace only the modules they contain. Export first.</p>${btn('Import backup','import','ghost')}</section><section class="panel"><div class="panel-head"><h2>Sample workspace</h2></div><p>Add example projects and gear inspired by TwitchdPrints. Existing records are preserved.</p>${btn('Add sample data','sample','ghost')}</section><section class="panel"><div class="panel-head"><h2>Local storage</h2></div><p>Data is saved in the server’s SQLite database and shared across browsers connected to this server. Use Refresh to see changes made on another device.</p><p>Projects: ${state.projects.length} · Equipment: ${state.equipment.length} · Events: ${state.events.length}</p></section>${backupPanel()}${brandingPanel()}</div>`;}
 function render(){if(!loaded)return;renderLogo();const r=route(),tab=r.startsWith('project/')?'projects':r;aiProjectRestore(r);$('#nav').innerHTML=nav.map(([k,t])=>`<a href="#${k}" class="nav-item ${tab===k?'active':''}" ${tab===k?'aria-current="page"':''}>${icon(k)}<span>${t}</span></a>`).join('');$('#crumb').textContent=nav.find(n=>n[0]===tab)?.[1]||'Overview';$('#content').innerHTML=r.startsWith('project/')?detail(r.slice(8))+aiProjectPanel(r.slice(8)):(specs[r]?modulePage(r):({dashboard,projects,calendar,equipment,settings,ai:aiPage}[r]||dashboard)());if(r==='settings')backupStatus();if(r==='analytics')status21();if(aiProjectView())aiStatus();mountNasBackupMonitor(r==='dashboard');}
@@ -90,7 +231,23 @@ const selectField=(label,name,arr,val)=>`<div class="form-field"><label for="f-$
 function openModal(title,fields,save){$('#modal').classList.remove('ai34-wide','ai34-film','unbound-shot-editor');
 if(title==='Edit shot')$('#modal').classList.add('unbound-shot-editor');if(title==='Review production plan')$('#modal').classList.add('ai34-wide');ai34ModalMessage('',false);$('#modal-title').textContent=title;$('#modal-fields').innerHTML=fields;modalSave=save;$('#modal').showModal();$('#modal-fields').querySelector('input,select,textarea')?.focus();}
 function projectModal(id){const p=state.projects.find(x=>x.id===id);openModal(p?'Edit project':'New video project',field('Project title','title',p?.title,'text',true)+`<div class="form-row">${selectField('Content type','type',types,p?.type||types[0])}${selectField('Production status','status',statuses,p?.status||statuses[0])}</div>`+field('Target publish date','date',p?.date,'date')+field('Description / creative notes','description',p?.description,'textarea'),async f=>{if(!f.title.trim())return false;const record={...f,title:f.title.trim(),id:p?.id||uid(),shots:p?.shots||[],checklist:p?.checklist||[]};const ok=await update(s=>{if(p)s.projects=s.projects.map(x=>x.id===p.id?record:x);else s.projects.push(record);},p?'Project updated.':'Project created.');if(ok&&!p)go('project/'+record.id);return ok;});}
-function equipModal(id){const p=state.equipment.find(x=>x.id===id);openModal(p?'Edit gear':'Add equipment',field('Equipment name','name',p?.name,'text',true)+`<div class="form-row">${selectField('Category','category',equipmentCategories(),p?.category||equipmentCategories()[0])}${selectField('Condition','condition',conditions,p?.condition||conditions[0])}</div>`+field('Notes / accessories / serial number','notes',p?.notes,'textarea'),f=>{if(!f.name.trim())return false;const item={...f,name:f.name.trim(),id:p?.id||uid()};return update(s=>{if(p)s.equipment=s.equipment.map(x=>x.id===p.id?item:x);else s.equipment.push(item);},'Equipment saved.');});}
+function equipModal(id){const p=state.equipment.find(x=>x.id===id);openModal(p?'Edit gear':'Add equipment',field('Equipment name','name',p?.name,'text',true)+`<div class="form-row">${selectField('Category','category',equipmentCategories(),p?.category||equipmentCategories()[0])}${selectField('Condition','condition',conditions,p?.condition||conditions[0])}</div>`+`<div class="form-field">
+<label for="gear-purchase-cost">Purchase cost (USD, optional)</label>
+<input id="gear-purchase-cost" name="purchaseCost"
+type="text" inputmode="decimal" maxlength="12"
+placeholder="435.00"
+value="${esc(p?.purchaseCost??'')}">
+<small class="muted">Leave blank if unknown. Enter 0 for free equipment.</small>
+</div>`+field('Notes / accessories / serial number','notes',p?.notes,'textarea'),f=>{if(!f.name.trim())return false;const cost=String(f.purchaseCost??'').trim();
+const cents=gearCostCents(cost);
+if(cost&&cents===null){
+  toast('Enter a valid purchase cost, for example 435.00.',true);
+  return false;
+}
+const item={...p,...f,name:f.name.trim(),id:p?.id||uid()};
+if(cents===null)delete item.purchaseCost;
+else item.purchaseCost=Math.floor(cents/100)+'.'+String(cents%100).padStart(2,'0');
+return update(s=>{if(p)s.equipment=s.equipment.map(x=>x.id===p.id?item:x);else s.equipment.push(item);},'Equipment saved.');});}
 function eventModal(id,date){const p=state.events.find(x=>x.id===id);const projectField=moduleField(['projectId','Project (optional)','project'],p);openModal(p?'Edit calendar event':'Add calendar event',projectField+field('Event title','title',p?.title,'text',true)+`<div class="form-row">${field('Date','date',p?.date||date||today(),'date',true)}${selectField('Event type','type',eventTypes,p?.type||eventTypes[0])}</div>`+field('Notes','notes',p?.notes,'textarea')+
 (p?`<button type="button" class="btn danger"
 data-action="delete-event"
@@ -392,3 +549,87 @@ function mountNasBackupMonitor(show) {
 
     refresh();
 }
+
+
+// Interactive equipment investment dashboard
+function gearSyncSelection(){
+  document.querySelectorAll('[data-gear-category]').forEach(b=>{
+    b.setAttribute('aria-pressed',
+      String(equipFilter===b.dataset.gearCategory));
+  });
+
+  document.querySelectorAll('.investment-action[data-gear-mode]').forEach(b=>{
+    const mode=b.dataset.gearMode;
+    const active=mode==='all'
+      ? equipFilter==='All'&&gearPriceFilter==='all'&&!equipSearch
+      : gearPriceFilter===mode;
+    b.setAttribute('aria-pressed',String(active));
+  });
+}
+
+function gearRefreshResults(scroll){
+  const results=document.getElementById('equipment-results');
+  if(!results)return;
+
+  const search=document.getElementById('equipment-search');
+  const select=document.getElementById('equipment-filter');
+
+  if(search)search.value=equipSearch;
+  if(select)select.value=equipFilter;
+
+  results.innerHTML=equipmentCards();
+  gearSyncSelection();
+
+  if(scroll){
+    const reduced=window.matchMedia(
+      '(prefers-reduced-motion: reduce)'
+    ).matches;
+
+    results.scrollIntoView({
+      behavior:reduced?'auto':'smooth',
+      block:'start'
+    });
+  }
+}
+
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-gear-category],[data-gear-mode]');
+  if(!b)return;
+
+  const category=b.dataset.gearCategory;
+  const mode=b.dataset.gearMode;
+
+  if(category!==undefined){
+    equipFilter=equipFilter===category?'All':category;
+    gearPriceFilter='all';
+  }else{
+    equipFilter='All';
+    gearPriceFilter=mode==='clear'||mode==='all'
+      ?'all'
+      :gearPriceFilter===mode?'all':mode;
+  }
+
+  equipSearch='';
+  gearRefreshResults(mode!=='clear');
+});
+
+document.addEventListener('change',e=>{
+  if(e.target.id==='equipment-filter'){
+    gearPriceFilter='all';
+    equipFilter=e.target.value;
+    gearRefreshResults(false);
+  }
+});
+
+document.addEventListener('input',e=>{
+  if(e.target.id==='equipment-search'){
+    gearSyncSelection();
+  }
+});
+
+window.addEventListener('hashchange',()=>{
+  if(location.hash==='#equipment/all'){
+    gearPriceFilter='all';
+    gearRefreshResults(false);
+  }
+});
