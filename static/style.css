@@ -474,3 +474,37 @@ footer{color:var(--muted)}.unbound-footer-slogan{font-size:12px;letter-spacing:n
     background: var(--purple);
     border-radius: 8px;
 }
+
+/* Unbound clickable Overview cards */
+a.overview-link{
+  display:block;
+  color:inherit;
+  text-decoration:none;
+  cursor:pointer;
+  transition:box-shadow .16s ease;
+}
+.snapshot-cell{position:relative}
+.snapshot-cell .overview-link::after{
+  content:"";
+  position:absolute;
+  inset:0;
+  border-radius:inherit;
+}
+a.overview-link:focus-visible,
+.snapshot-cell:focus-within{
+  outline:3px solid var(--accent);
+  outline-offset:3px;
+}
+@media(hover:hover){
+  a.metric.overview-link:hover,
+  .snapshot-cell:hover{
+    box-shadow:inset 0 0 0 2px var(--accent);
+  }
+}
+a.metric.overview-link:active,
+.snapshot-cell:active{
+  box-shadow:inset 0 0 0 3px var(--accent);
+}
+@media(prefers-reduced-motion:reduce){
+  a.overview-link{transition:none}
+}
