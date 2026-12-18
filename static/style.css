@@ -385,3 +385,92 @@ footer{color:var(--muted)}.unbound-footer-slogan{font-size:12px;letter-spacing:n
         justify-content: center;
     }
 }
+
+/* Unbound — NAS cloud backup monitor */
+.nas-backup-panel {
+    margin-bottom: 18px;
+}
+
+.nas-backup-panel [hidden] {
+    display: none;
+}
+
+.nas-backup-total {
+    font-size: clamp(23px, 3vw, 32px);
+    font-weight: 750;
+    letter-spacing: -0.7px;
+}
+
+.nas-backup-progress {
+    display: block;
+    width: 100%;
+    height: 12px;
+    margin-top: 10px;
+    accent-color: var(--purple);
+    overflow: hidden;
+    border-radius: 8px;
+}
+
+.nas-backup-status[data-state="uploading"],
+.nas-backup-status[data-state="running"] {
+    background: #265742;
+    color: #ffffff;
+}
+
+.nas-backup-status[data-state="failed"] {
+    background: #873746;
+    color: #ffffff;
+}
+
+.nas-backup-status[data-state="unavailable"] {
+    background: var(--panel2);
+    color: var(--text);
+}
+
+.nas-backup-details {
+    display: grid;
+    gap: 10px;
+    border-top: 1px solid var(--line);
+    padding-top: 12px;
+    margin-top: 12px;
+}
+
+.nas-backup-details > div {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 12px;
+}
+
+.nas-backup-details span {
+    color: var(--muted);
+}
+
+.nas-backup-panel .mini-metrics strong {
+    overflow-wrap: anywhere;
+    font-size: clamp(14px, 2vw, 20px);
+}
+
+/* NAS backup progress — cross-browser theme styling */
+.nas-backup-progress {
+    appearance: none;
+    -webkit-appearance: none;
+    border: 0;
+    background: var(--panel2);
+}
+
+.nas-backup-progress::-webkit-progress-bar {
+    background: var(--panel2);
+    border-radius: 8px;
+}
+
+.nas-backup-progress::-webkit-progress-value {
+    background: var(--purple);
+    border-radius: 8px;
+}
+
+.nas-backup-progress::-moz-progress-bar {
+    background: var(--purple);
+    border-radius: 8px;
+}

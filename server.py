@@ -6,6 +6,7 @@ from http.cookies import SimpleCookie
 from modules import FIELDS, extend, valid_extra, set_password, password_exists, verify_password, read_config, BackupWorker, youtube_snapshot
 import json
 from hub21 import YoutubeWorker
+from nas_backup import NasBackupMonitor
 from agent30 import Agent, AgentError
 import os
 import socket
@@ -69,6 +70,7 @@ class Handler(SimpleHTTPRequestHandler):
     secure_cookie = False
     config = {}
     backup = None
+    nas_backup = NasBackupMonitor()
     youtube = None
     agent = None
     def __init__(self, *args, **kwargs):
@@ -204,6 +206,7 @@ class Handler(SimpleHTTPRequestHandler):
         if p=='/api/ai/status': return self.json_response(200,self.agent.status())
         if p=='/api/youtube/status': return self.json_response(200,self.youtube.status())
         if p=='/api/backup/status': return self.json_response(200,self.backup.status())
+        if p=='/api/nas-backup/status': return self.json_response(200,self.nas_backup.status())
         if p=='/api/youtube':
             try: return self.json_response(200,youtube_snapshot(self.config))
             except ValueError as e: return self.json_response(400,{'error':str(e)})
@@ -264,6 +267,10 @@ def main():
     if not password_exists(Handler.db_path): raise SystemExit('First run: use server.py --set-password with the same data directory.')
     Handler.config=read_config(Handler.db_path); Handler.secure_cookie=args.secure_cookie
     Handler.backup=BackupWorker(Handler.db_path,Handler.config)
+    Handler.nas_backup=NasBackupMonitor(
+        enabled=socket.gethostname().split('.')[0]=='twitchd-nas',
+        simulate=args.simulate_ai,
+    )
     Handler.youtube=YoutubeWorker(Handler.db_path,Handler.config)
     Handler.agent=Agent(Handler.db_path,Handler.config,Handler.backup,simulate=args.simulate_ai)
     server = ThreadingHTTPServer((args.host,args.port), Handler)

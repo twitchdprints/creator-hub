@@ -42,7 +42,7 @@ function equipmentCards(){const a=state.equipment.filter(x=>(equipFilter==='All'
 function equipment(){return head('GEAR LIBRARY','Equipment inventory','Keep track of your gear, condition and notes.',btn('+ Add gear','new-equipment'))+`<div class="toolbar">${btn('Manage categories','21-categories','ghost')} ${btn('Bulk import','21-import','ghost','equipment')}</div><div class="toolbar"><input class="search" id="equipment-search" aria-label="Search equipment" placeholder="Search equipment…" value="${esc(equipSearch)}"><select id="equipment-filter" aria-label="Filter equipment category">${options(['All',...equipmentCategories()],equipFilter)}</select></div><div id="equipment-results">${equipmentCards()}</div>`;}
 function calendar(){const y=month.getFullYear(),m=month.getMonth(),first=new Date(y,m,1),start=new Date(y,m,1-first.getDay()),all=entries().filter(e=>ai34Filter==='All'||ai34Category(e)===ai34Filter),days=Array.from({length:42},(_,i)=>new Date(start.getFullYear(),start.getMonth(),start.getDate()+i));const monthEvents=all.filter(e=>e.date.startsWith(`${y}-${String(m+1).padStart(2,'0')}`));return head('SCHEDULING','Content calendar','See publish dates, filming sessions and production milestones.',btn('+ Add event','new-event'))+`<section class="panel calendar-panel"><div class="panel-head"><div class="calendar-controls"><button class="icon-btn" data-action="prev-month" aria-label="Previous month">‹</button><h2>${first.toLocaleDateString(undefined,{month:'long',year:'numeric'})}</h2><button class="icon-btn" data-action="next-month" aria-label="Next month">›</button></div>${btn('Today','today-month','ghost small')}</div>${ai34CalendarTools()}<div class="calendar-grid">${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(d=>`<div class="weekday">${d}</div>`).join('')}${days.map(d=>{const key=dateKey(d);return `<div class="day ${d.getMonth()!==m?'other':''} ${key===today()?'today':''}"><button class="daynum" data-action="new-event" data-id="${key}" aria-label="Add event on ${key}">${d.getDate()}</button>${all.filter(e=>e.date===key).map(e=>`<button class="event-chip ${e.project?'':'custom'} ${ai34Color(e)}" title="${esc(e.title)}" data-action="${e.project?'open-project':e.session?'v2-edit':'edit-event'}" data-id="${esc(e.session?'sessions:'+e.id:e.id)}">${esc(e.title)}</button>`).join('')}</div>`;}).join('')}</div></section><section class="panel agenda"><div class="panel-head"><h2>Monthly agenda</h2><span class="muted small-text">${monthEvents.length} scheduled</span></div>${monthEvents.length?monthEvents.map(eventRow).join(''):empty('calendar','No scheduled content','Click a day to add an event or assign a publish date to a project.')}</section>`;}
 function settings(){return head('WORKSPACE','Settings & backups','Your data stays on the computer hosting Unbound.')+`<div class="notice">Password login is enabled; HTTP is not encrypted. Use a trusted private network only. Never expose port 8787 directly to the internet.</div><div class="settings-grid">${UnboundTheme.settingsPanel()}<section class="panel"><div class="panel-head"><h2>Export workspace</h2></div><p>Download a JSON backup of all workspace modules (excluding credentials).</p>${btn('Download backup','export')}</section><section class="panel"><div class="panel-head"><h2>Restore workspace</h2></div><p>Import a previously exported backup. V2.1 backups replace all workspace records; older backups replace only the modules they contain. Export first.</p>${btn('Import backup','import','ghost')}</section><section class="panel"><div class="panel-head"><h2>Sample workspace</h2></div><p>Add example projects and gear inspired by TwitchdPrints. Existing records are preserved.</p>${btn('Add sample data','sample','ghost')}</section><section class="panel"><div class="panel-head"><h2>Local storage</h2></div><p>Data is saved in the server’s SQLite database and shared across browsers connected to this server. Use Refresh to see changes made on another device.</p><p>Projects: ${state.projects.length} · Equipment: ${state.equipment.length} · Events: ${state.events.length}</p></section>${backupPanel()}${brandingPanel()}</div>`;}
-function render(){if(!loaded)return;renderLogo();const r=route(),tab=r.startsWith('project/')?'projects':r;aiProjectRestore(r);$('#nav').innerHTML=nav.map(([k,t])=>`<a href="#${k}" class="nav-item ${tab===k?'active':''}" ${tab===k?'aria-current="page"':''}>${icon(k)}<span>${t}</span></a>`).join('');$('#crumb').textContent=nav.find(n=>n[0]===tab)?.[1]||'Overview';$('#content').innerHTML=r.startsWith('project/')?detail(r.slice(8))+aiProjectPanel(r.slice(8)):(specs[r]?modulePage(r):({dashboard,projects,calendar,equipment,settings,ai:aiPage}[r]||dashboard)());if(r==='settings')backupStatus();if(r==='analytics')status21();if(aiProjectView())aiStatus();}
+function render(){if(!loaded)return;renderLogo();const r=route(),tab=r.startsWith('project/')?'projects':r;aiProjectRestore(r);$('#nav').innerHTML=nav.map(([k,t])=>`<a href="#${k}" class="nav-item ${tab===k?'active':''}" ${tab===k?'aria-current="page"':''}>${icon(k)}<span>${t}</span></a>`).join('');$('#crumb').textContent=nav.find(n=>n[0]===tab)?.[1]||'Overview';$('#content').innerHTML=r.startsWith('project/')?detail(r.slice(8))+aiProjectPanel(r.slice(8)):(specs[r]?modulePage(r):({dashboard,projects,calendar,equipment,settings,ai:aiPage}[r]||dashboard)());if(r==='settings')backupStatus();if(r==='analytics')status21();if(aiProjectView())aiStatus();mountNasBackupMonitor(r==='dashboard');}
 const field=(label,name,value='',kind='text',required=false)=>`<div class="form-field"><label for="f-${name}">${label}</label>${kind==='textarea'?`<textarea id="f-${name}" name="${name}" maxlength="10000" ${required?'required':''}>${esc(value)}</textarea>`:`<input id="f-${name}" name="${name}" type="${kind}" value="${esc(value)}" ${required?'required':''} ${kind==='text'?'maxlength="500"':''}>`}</div>`;
 const selectField=(label,name,arr,val)=>`<div class="form-field"><label for="f-${name}">${label}</label><select id="f-${name}" name="${name}">${options(arr,val)}</select></div>`;
 function openModal(title,fields,save){$('#modal').classList.remove('ai34-wide','ai34-film','unbound-shot-editor');
@@ -101,3 +101,251 @@ document.addEventListener('change',async e=>{const t=e.target;if(t.id==='project
 document.addEventListener('input',e=>{if(e.target.id==='project-search'){search=e.target.value;$('#project-results').innerHTML=projectCards();}else if(e.target.id==='equipment-search'){equipSearch=e.target.value;$('#equipment-results').innerHTML=equipmentCards();}});
 $('#import-file').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{if(f.size>20*1024*1024)throw Error('Backup exceeds 20 MB.');const x=JSON.parse(await f.text());if(x.format!=='twitchdprints-creator-hub'||![1,2,3].includes(x.version)||!x.state)throw Error('Not a supported Unbound / Creator Hub backup.');if(confirm('Restore the records in this backup? Export your existing records first if needed.'))await update(s=>{s.projects=x.state.projects;s.equipment=x.state.equipment;s.events=x.state.events;if(x.version>=2)for(const k of extraKeys)if(Array.isArray(x.state[k]))s[k]=x.state[k];if(x.version===3)for(const k of extraKeys)if(!Array.isArray(x.state[k]))s[k]=[];},'Backup restored.');}catch(err){toast(err.message,true);}});
 window.addEventListener('hashchange',()=>{render();window.scrollTo(0,0);});load();
+
+
+/* Unbound — NAS cloud backup monitor */
+function mountNasBackupMonitor(show) {
+    if (mountNasBackupMonitor.cleanup) {
+        mountNasBackupMonitor.cleanup();
+    }
+
+    if (!show) return;
+
+    const content = document.getElementById('content');
+    if (!content) return;
+
+    const panel = document.createElement('section');
+    panel.className = 'panel nas-backup-panel';
+
+    panel.innerHTML = `
+        <div class="panel-head">
+            <div>
+                <h2>NAS Cloud Backup</h2>
+                <small class="muted" data-nas="mode">
+                    Google Drive
+                </small>
+            </div>
+            <span class="status nas-backup-status"
+                  data-nas="status" role="status">
+                Connecting
+            </span>
+        </div>
+
+        <div data-nas="progressArea" hidden>
+            <div class="nas-backup-total"
+                 data-nas="total"></div>
+
+            <progress class="nas-backup-progress"
+                      data-nas="progress"
+                      max="100" value="0"
+                      aria-label="Backup transfer progress">
+            </progress>
+
+            <p class="muted small-text"
+               data-nas="percent"></p>
+
+            <div class="mini-metrics">
+                <div>Transfer speed
+                    <strong data-nas="speed">--</strong>
+                </div>
+                <div>Time remaining
+                    <strong data-nas="eta">--</strong>
+                </div>
+                <div>Files transferred
+                    <strong data-nas="files">--</strong>
+                </div>
+                <div>Current folder
+                    <strong data-nas="folder">--</strong>
+                </div>
+            </div>
+        </div>
+
+        <p class="muted" data-nas="message">
+            Retrieving backup status...
+        </p>
+
+        <div class="nas-backup-details">
+            <div>
+                <span>Last observed successful backup</span>
+                <strong data-nas="last">Not available</strong>
+            </div>
+            <div>
+                <span>Next scheduled backup</span>
+                <strong data-nas="next">Not available</strong>
+            </div>
+        </div>
+
+        <p class="muted small-text">
+            <span data-nas="updated"></span>
+            Refreshes every 30 seconds.
+        </p>
+    `;
+
+    const metrics = content.querySelector('.metrics');
+
+    if (metrics) metrics.after(panel);
+    else content.prepend(panel);
+
+    const el = key =>
+        panel.querySelector('[data-nas="' + key + '"]');
+
+    const put = (key, value) => {
+        el(key).textContent = value;
+    };
+
+    const formatBytes = n => {
+        if (!Number.isFinite(n) || n < 0) return '--';
+        if (n === 0) return '0 B';
+
+        const units = ['B','KiB','MiB','GiB','TiB'];
+
+        let i = 0;
+        while (n >= 1024 && i < units.length - 1) {
+            n /= 1024;
+            i++;
+        }
+
+        return n.toFixed(i ? 2 : 0) + ' ' + units[i];
+    };
+
+    let stopped = false;
+    let timer;
+    let controller;
+
+    mountNasBackupMonitor.cleanup = () => {
+        stopped = true;
+        clearTimeout(timer);
+        if (controller) controller.abort();
+    };
+
+    function unavailable(message) {
+        el('progressArea').hidden = true;
+        el('status').dataset.state = 'unavailable';
+        put('status', 'Unavailable');
+        put('message', message);
+        put('last', 'Not available');
+        put('next', 'Not available');
+        put('updated', '');
+    }
+
+    async function refresh() {
+        if (stopped || !panel.isConnected) return;
+
+        controller = new AbortController();
+
+        const timeout = setTimeout(
+            () => controller.abort(), 8000
+        );
+
+        try {
+            const response = await fetch(
+                '/api/nas-backup/status',
+                {
+                    cache: 'no-store',
+                    credentials: 'same-origin',
+                    signal: controller.signal
+                }
+            );
+
+            if (response.status === 401) {
+                throw new Error('Sign in to view backup status.');
+            }
+
+            if (!response.ok) {
+                throw new Error('Backup status unavailable.');
+            }
+
+            const x = await response.json();
+
+            if (stopped || !panel.isConnected) return;
+
+            const labels = {
+                uploading: 'Uploading',
+                running: 'Running',
+                idle: 'Idle',
+                failed: 'Failed',
+                unavailable: 'Unavailable'
+            };
+
+            put('mode', x.simulated
+                ? 'Google Drive - Sandbox simulation'
+                : 'Google Drive - Twitchd-NAS');
+
+            put('status', labels[x.state] || 'Unavailable');
+            el('status').dataset.state =
+                labels[x.state] ? x.state : 'unavailable';
+
+            put('last', x.lastSuccess || 'Not available');
+            put('next', x.nextRun || 'Not scheduled or unavailable');
+
+            const messages = {
+                uploading: 'Media backup in progress.',
+                running: 'Waiting for transfer statistics.',
+                idle: 'No backup currently running.',
+                failed: 'Backup failed. Check NAS service status.',
+                unavailable: 'NAS backup service is unavailable.'
+            };
+
+            put('message', messages[x.state] || messages.unavailable);
+
+            const p = x.progress;
+
+            el('progressArea').hidden = !p;
+
+            if (p) {
+                const percent = Math.min(
+                    100, Math.max(0, Number(p.percent) || 0)
+                );
+
+                put('total',
+                    formatBytes(p.transferredBytes) +
+                    ' / ' + formatBytes(p.totalBytes));
+
+                el('progress').value = percent;
+
+                put('percent',
+                    percent.toFixed(2) +
+                    '% transferred in current folder');
+
+                put('speed', Number.isFinite(p.speedMbps)
+                    ? p.speedMbps.toFixed(1) + ' Mbps'
+                    : '--');
+
+                put('eta', p.eta && p.eta !== '-'
+                    ? p.eta : 'Calculating');
+
+                put('files',
+                    Number.isFinite(p.filesCompleted) &&
+                    Number.isFinite(p.filesTotal)
+                    ? p.filesCompleted.toLocaleString() +
+                      ' / ' + p.filesTotal.toLocaleString()
+                    : '--');
+
+                put('folder', p.folder || '--');
+            }
+
+            put('updated', Number.isFinite(x.updatedAt)
+                ? 'Last checked: ' +
+                  new Date(x.updatedAt * 1000)
+                    .toLocaleTimeString() + '. '
+                : '');
+
+        } catch (error) {
+            if (!stopped && panel.isConnected) {
+                unavailable(
+                    error.message === 'Sign in to view backup status.'
+                    ? error.message
+                    : 'Unable to retrieve backup status.'
+                );
+            }
+        } finally {
+            clearTimeout(timeout);
+
+            if (!stopped && panel.isConnected) {
+                timer = setTimeout(refresh, 30000);
+            }
+        }
+    }
+
+    refresh();
+}
