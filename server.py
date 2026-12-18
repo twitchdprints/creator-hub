@@ -49,6 +49,12 @@ def valid_state(s):
                             if k!='shots' or not isinstance(c,dict) or not set(c)<= {'focal', 'fps', 'shutter', 'aperture', 'lighting', 'movement', 'duration', 'body', 'lens', 'resolution', 'iso', 'wb', 'profile', 'focus', 'stabilization', 'orientation', 'preset', 'exposure', 'nd'} or not all(isinstance(v,str) and len(v)<=250 for v in c.values()): return False
             elif key == 'equipment':
                 if not string_fields(x, ['name','category','condition','notes']): return False
+                if 'purchaseCost' in x:
+                    import re
+                    cost = x['purchaseCost']
+                    if not isinstance(cost,str): return False
+                    if cost and not re.fullmatch(r'[0-9]{1,9}(?:\.[0-9]{1,2})?',cost):
+                        return False
             elif key == 'events':
                 if not string_fields(x, ['title','date','type','notes']): return False
                 if 'projectId' in x and (

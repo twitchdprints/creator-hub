@@ -553,3 +553,203 @@ a.cal-project-link:focus-visible{
     flex:1;
   }
 }
+
+
+/* Equipment investment summary */
+.investment-panel{
+  margin-bottom:22px;
+}
+
+.investment-summary{
+  display:grid;
+  grid-template-columns:1.5fr repeat(3,1fr);
+  gap:16px;
+  margin:18px 0;
+}
+
+.investment-summary>div{
+  display:flex;
+  flex-direction:column;
+  gap:7px;
+  min-width:0;
+}
+
+.investment-summary strong{
+  font-size:24px;
+  font-weight:700;
+  overflow-wrap:anywhere;
+  font-variant-numeric:tabular-nums;
+}
+
+.investment-summary .investment-total{
+  color:var(--accent);
+  font-size:28px;
+}
+
+.investment-categories{
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:10px;
+}
+
+.investment-category{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:10px;
+  padding:13px 15px;
+  background:var(--panel2);
+  border:1px solid var(--line);
+  border-radius:10px;
+  font-size:13px;
+}
+
+.investment-category>div{
+  min-width:0;
+  overflow-wrap:anywhere;
+}
+
+.investment-category small{
+  display:block;
+  color:var(--muted);
+  margin-top:4px;
+}
+
+.investment-amount{
+  color:var(--accent);
+  font-variant-numeric:tabular-nums;
+}
+
+.investment-note{
+  margin:14px 0 0;
+}
+
+.gear-purchase-cost{
+  color:var(--accent);
+  font-weight:650;
+  font-size:16px;
+  margin-top:10px;
+}
+
+@media(max-width:760px){
+  .investment-summary{
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    gap:18px 12px;
+  }
+
+  .investment-summary strong{
+    font-size:21px;
+  }
+
+  .investment-summary .investment-total{
+    font-size:23px;
+  }
+
+  .investment-categories{
+    grid-template-columns:1fr;
+  }
+}
+
+
+/* Interactive investment dashboard */
+.investment-action{
+  appearance:none;
+  cursor:pointer;
+  font-family:inherit;
+  text-align:left;
+  color:var(--text);
+  transition:background .16s ease,
+             box-shadow .16s ease,
+             border-color .16s ease;
+}
+
+.investment-summary>.investment-action{
+  display:flex;
+  flex-direction:column;
+  justify-content:center;
+  align-items:flex-start;
+  gap:7px;
+  padding:14px;
+  min-width:0;
+  min-height:88px;
+  background:var(--panel2);
+  border:1px solid var(--line);
+  border-radius:12px;
+}
+
+.investment-category.investment-action{
+  width:100%;
+  min-height:64px;
+}
+
+.investment-category>div{
+  min-width:0;
+  overflow-wrap:anywhere;
+}
+
+@media(hover:hover){
+  .investment-action:hover{
+    border-color:var(--accent);
+    box-shadow:inset 0 0 0 1px var(--accent);
+  }
+}
+
+.investment-action[aria-pressed="true"]{
+  border-color:var(--accent);
+  box-shadow:inset 0 0 0 1px var(--accent);
+  background:color-mix(in srgb,var(--accent) 10%,var(--panel2));
+}
+
+.investment-action:focus-visible{
+  outline:3px solid var(--accent);
+  outline-offset:3px;
+}
+
+.investment-action:active{
+  box-shadow:inset 0 0 0 2px var(--accent);
+}
+
+.gear-filter-summary{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:12px;
+  padding:14px 0;
+  margin-bottom:12px;
+  border-bottom:1px solid var(--line);
+}
+
+.gear-filter-summary strong{
+  color:var(--text);
+  font-size:15px;
+  overflow-wrap:anywhere;
+}
+
+.gear-filter-summary small{
+  display:block;
+  color:var(--muted);
+  margin-top:5px;
+  font-size:12px;
+}
+
+#equipment-results{
+  scroll-margin-top:100px;
+}
+
+@media(max-width:760px){
+  .investment-summary>.investment-action{
+    padding:12px;
+    min-height:80px;
+  }
+  #equipment-results{
+    scroll-margin-top:150px;
+  }
+}
+
+@media(prefers-reduced-motion:reduce){
+  .investment-action{
+    transition:none;
+  }
+}
