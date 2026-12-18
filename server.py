@@ -51,6 +51,10 @@ def valid_state(s):
                 if not string_fields(x, ['name','category','condition','notes']): return False
             elif key == 'events':
                 if not string_fields(x, ['title','date','type','notes']): return False
+                if 'projectId' in x and (
+                    not isinstance(x['projectId'], str)
+                    or len(x['projectId']) > 200
+                ): return False
             elif not valid_extra(key,x): return False
     return True
 

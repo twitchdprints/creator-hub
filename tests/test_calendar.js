@@ -44,6 +44,7 @@ const ctx = vm.createContext({
     state,
     field: () => '',
     selectField: () => '',
+    moduleField: () => '<select name="projectId"></select>',
     eventTypes: ['Planning'],
     today: () => '2026-12-16',
     esc: String,
@@ -108,3 +109,72 @@ vm.runInContext(
     console.error(e);
     process.exitCode = 1;
 });
+
+
+// Calendar project identification
+{
+    const labelStart = src.indexOf(
+        'function calendarProjectLabel(e){'
+    );
+    const labelEnd = src.indexOf(
+        'function eventRow(e){',labelStart
+    );
+
+    assert(labelStart>=0 && labelEnd>labelStart);
+
+    const labelState={
+        projects:[
+            {id:'p1',title:'Filament Unboxing'},
+            {id:'p2',title:'Stitch Fix'}
+        ]
+    };
+
+    const labelContext=vm.createContext({
+        state:labelState,
+        esc:s=>String(s).replace(/</g,'&lt;')
+    });
+
+    vm.runInContext(
+        src.slice(labelStart,labelEnd),
+        labelContext
+    );
+
+    const label=labelContext.calendarProjectLabel;
+
+    assert.match(
+        label({projectId:'p1'}),
+        /Filament Unboxing/
+    );
+
+    assert.match(
+        label({linkedProject:'p2',session:true}),
+        /Stitch Fix/
+    );
+
+    assert.match(
+        label({project:true,id:'p1'}),
+        /#project\/p1/
+    );
+
+    assert.match(label({}),/Unassigned/);
+
+    assert.match(
+        label({projectId:'deleted'}),
+        /Project unavailable/
+    );
+
+    labelState.projects[0].title='Renamed project';
+
+    assert.match(
+        label({projectId:'p1'}),
+        /Renamed project/
+    );
+
+    labelState.projects[0].title='<script>';
+
+    assert(!label({projectId:'p1'}).includes('<script>'));
+
+    console.log(
+        'PASS calendar project links, sessions, publication dates, rename, missing projects and escaping'
+    );
+}
