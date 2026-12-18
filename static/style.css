@@ -354,3 +354,34 @@ footer{color:var(--muted)}.unbound-footer-slogan{font-size:12px;letter-spacing:n
         min-height: 44px;
     }
 }
+
+/* Unbound — Accessible active navigation */
+#nav .nav-item.active,
+#nav .nav-item[aria-current="page"] {
+    background: #66517f;
+    color: #ffffff;
+    font-weight: 750;
+    box-shadow: inset 3px 0 0 #d9c9ff;
+}
+
+#nav .nav-item.active:hover {
+    background: #59446f;
+    color: #ffffff;
+}
+
+#nav .nav-item:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+}
+
+@media (max-width: 760px) {
+    #nav .nav-item.active,
+    #nav .nav-item[aria-current="page"] {
+        box-shadow: inset 0 -3px 0 #d9c9ff;
+    }
+
+    #nav .nav-item {
+        min-height: 48px;
+        justify-content: center;
+    }
+}
