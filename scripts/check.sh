@@ -27,3 +27,5 @@ PYTHONPATH=. python3 tests/test_nas_backup.py
 node tests/test_equipment_investment.js
 
 node tests/test_overview_navigation.js
+
+node tests/test_overview_refresh.js

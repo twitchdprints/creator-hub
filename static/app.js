@@ -13,8 +13,270 @@ const today=()=>dateKey(new Date());
 const copy=x=>JSON.parse(JSON.stringify(x));
 function statusText(msg,cls=''){const e=$('#save-status');e.textContent=msg;e.className='save-status '+cls;}
 function toast(msg,error=false){if(error&&$('#modal')?.open){ai34ModalMessage(msg,true);}const e=$('#toast');e.textContent=msg;e.className='show'+(error?' error':'');clearTimeout(toastTimer);toastTimer=setTimeout(()=>e.className='',4500);}
-async function load(show=false){if(saving)return;statusText('Connecting…');try{const r=await fetch('/api/state',{cache:'no-store'});if(r.status===401){loginView();return;}if(!r.ok)throw Error('Could not connect to server.');document.body.classList.remove('signed-out');const x=await r.json();state=x.state;version=x.version;loaded=true;statusText('● Saved locally','ok');render();if(show)toast('Workspace refreshed.');}catch(e){statusText('Offline','error');if(!loaded)$('#content').innerHTML=`<div class="notice">Could not connect to the Unbound server. Start the server, then click Refresh.</div>`;toast(e.message,true);}}
-async function update(mutator,message='Saved.') {if(!loaded||saving){toast('Please wait for the current save or reconnect.',true);return false;}let next=copy(state);mutator(next);saving=true;statusText('Saving…');try{const r=await fetch('/api/state',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({version,state:next})});const x=await r.json();if(r.status===401){loginView();return false;}if(!r.ok)throw Error(x.error||'Save failed.');state=next;version=x.version;statusText('● Saved locally','ok');render();toast(message);return true;}catch(e){statusText('Not saved','error');toast(e.message,true);render();return false;}finally{saving=false;}}
+async function load(show=false){if(saving)return;overviewRefresh.manualStarted();statusText('Connecting…');try{const r=await fetch('/api/state',{cache:'no-store'});if(r.status===401){loginView();return;}if(!r.ok)throw Error('Could not connect to server.');document.body.classList.remove('signed-out');const x=await r.json();state=x.state;version=x.version;loaded=true;overviewRefresh.refreshed();statusText('● Saved locally','ok');render();if(show)toast('Workspace refreshed.');}catch(e){statusText('Offline','error');if(!loaded)$('#content').innerHTML=`<div class="notice">Could not connect to the Unbound server. Start the server, then click Refresh.</div>`;toast(e.message,true);}finally{overviewRefresh.manualFinished();}}
+async function update(mutator,message='Saved.') {if(!loaded||saving){toast('Please wait for the current save or reconnect.',true);return false;}let next=copy(state);mutator(next);saving=true;overviewRefresh.invalidate();statusText('Saving…');try{const r=await fetch('/api/state',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({version,state:next})});const x=await r.json();if(r.status===401){loginView();return false;}if(!r.ok)throw Error(x.error||'Save failed.');state=next;version=x.version;statusText('● Saved locally','ok');render();toast(message);return true;}catch(e){statusText('Not saved','error');toast(e.message,true);render();return false;}finally{saving=false;overviewRefresh.schedule();}}
+
+// UI-003: Browser-local, read-only Overview refresh.
+const overviewRefresh = (() => {
+    const key = 'unbound.overviewRefreshSeconds';
+    const allowed = ['0', '30', '60', '120', '300'];
+
+    let seconds = '0';
+    let timer = null;
+    let controller = null;
+    let generation = 0;
+    let manualLoads = 0;
+    let lastRefresh = null;
+    let warning = '';
+
+    try {
+        const stored = localStorage.getItem(key);
+        if (allowed.includes(stored)) seconds = stored;
+    } catch (_) {}
+
+    function invalidate() {
+        generation++;
+        clearTimeout(timer);
+        timer = null;
+        if (controller) controller.abort();
+    }
+
+    function eligible() {
+        if (seconds === '0' || !loaded || saving ||
+            manualLoads || document.hidden ||
+            route() !== 'dashboard' || $('#modal')?.open) {
+            return false;
+        }
+
+        if (typeof aiBusy !== 'undefined' && aiBusy)
+            return false;
+
+        const active = document.activeElement;
+
+        if (active?.closest('#content, #nav') &&
+            active.matches(
+                'input, select, textarea, [contenteditable="true"], :focus-visible'
+            )) return false;
+
+        return true;
+    }
+
+    function schedule() {
+        clearTimeout(timer);
+        timer = null;
+
+        if (seconds === '0' || !loaded || controller ||
+            manualLoads || document.hidden ||
+            route() !== 'dashboard') return;
+
+        timer = setTimeout(tick, Number(seconds) * 1000);
+    }
+
+    function updateStatus() {
+        const el = $('#overview-refresh-status');
+        if (!el) return;
+
+        const mode = seconds === '0'
+            ? 'Auto-refresh off'
+            : 'Auto-refresh: every ' + seconds + ' seconds';
+
+        const last = lastRefresh
+            ? lastRefresh.toLocaleTimeString()
+            : 'Not yet refreshed';
+
+        el.textContent = mode + ' · Last refreshed: ' + last +
+            (warning ? ' · ' + warning : '');
+    }
+
+    function refreshed() {
+        lastRefresh = new Date();
+        warning = '';
+        updateStatus();
+    }
+
+    async function tick() {
+        timer = null;
+
+        if (!eligible() || controller) {
+            schedule();
+            return;
+        }
+
+        const request = new AbortController();
+        controller = request;
+
+        const epoch = generation;
+        const originalState = state;
+        const originalVersion = version;
+
+        const current = () =>
+            epoch === generation &&
+            state === originalState &&
+            version === originalVersion &&
+            eligible();
+
+        const timeout = setTimeout(
+            () => request.abort(), 15000
+        );
+
+        try {
+            const response = await fetch('/api/state', {
+                cache: 'no-store',
+                signal: request.signal
+            });
+
+            if (!current()) return;
+
+            if (response.status === 401) {
+                invalidate();
+                mountNasBackupMonitor(false);
+                loginView();
+                return;
+            }
+
+            if (!response.ok)
+                throw Error('Refresh unavailable');
+
+            const data = await response.json();
+
+            if (!current() || request.signal.aborted)
+                return;
+
+            if (!Number.isSafeInteger(data.version) ||
+                data.version < version ||
+                !data.state ||
+                !Array.isArray(data.state.projects) ||
+                !Array.isArray(data.state.equipment)) {
+                throw Error('Invalid workspace response');
+            }
+
+            refreshed();
+
+            // Avoid unnecessary rerenders and NAS monitor resets.
+            if (data.version !== version) {
+                state = data.state;
+                version = data.version;
+                render();
+            }
+        } catch (_) {
+            if (current()) {
+                warning = 'Refresh unavailable; retrying';
+                updateStatus();
+            }
+        } finally {
+            clearTimeout(timeout);
+            if (controller === request) controller = null;
+            schedule();
+        }
+    }
+
+    function settingsPanel() {
+        const labels = {
+            '0': 'Off',
+            '30': '30 seconds',
+            '60': '60 seconds',
+            '120': '2 minutes',
+            '300': '5 minutes'
+        };
+
+        return `<section class="panel">
+            <div class="panel-head">
+                <h2>Overview auto-refresh</h2>
+            </div>
+            <div class="form-field">
+                <label for="overview-refresh-interval">
+                    Refresh interval
+                </label>
+                <select id="overview-refresh-interval">
+                    ${allowed.map(v =>
+                        `<option value="${v}"
+                        ${seconds === v ? 'selected' : ''}>
+                        ${labels[v]}</option>`
+                    ).join('')}
+                </select>
+            </div>
+            <p class="muted small-text">
+                Refresh Overview data automatically on this
+                browser. Editing pages are not refreshed.
+            </p>
+            <p id="overview-refresh-preference"
+               role="status"></p>
+        </section>`;
+    }
+
+    function set(value, persist = true) {
+        if (!allowed.includes(value)) return;
+
+        invalidate();
+        seconds = value;
+        warning = '';
+
+        let saved = true;
+
+        if (persist) {
+            try {
+                localStorage.setItem(key, seconds);
+            } catch (_) {
+                saved = false;
+            }
+        }
+
+        const select = $('#overview-refresh-interval');
+        if (select) select.value = seconds;
+
+        const status = $('#overview-refresh-preference');
+
+        if (status) {
+            status.textContent = saved
+                ? 'Preference saved on this browser.'
+                : 'Preference applied for this session only.';
+        }
+
+        updateStatus();
+        schedule();
+    }
+
+    document.addEventListener('change', event => {
+        if (event.target.id === 'overview-refresh-interval')
+            set(event.target.value);
+    });
+
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) invalidate();
+        else schedule();
+    });
+
+    window.addEventListener('hashchange', invalidate);
+
+    window.addEventListener('storage', event => {
+        if (event.key === key || event.key === null)
+            set(
+                allowed.includes(event.newValue)
+                    ? event.newValue : '0',
+                false
+            );
+    });
+
+    return {
+        settingsPanel,
+        invalidate,
+        refreshed,
+        schedule,
+        rendered() {
+            updateStatus();
+            schedule();
+        },
+        manualStarted() {
+            manualLoads++;
+            invalidate();
+        },
+        manualFinished() {
+            manualLoads--;
+            schedule();
+        }
+    };
+})();
+
 function overviewPreset(){
   const presets={
     '#projects/all':'All',
@@ -69,7 +331,7 @@ function calendarProjectLabel(e){
 
 function eventRow(e){const d=dateObj(e.date);return `<div class="list-row ai34-agenda-row ${ai34Color(e)}"><div class="datebox"><strong>${Number.isFinite(d.getTime())?d.getDate():'–'}</strong><small>${Number.isFinite(d.getTime())?d.toLocaleDateString(undefined,{month:'short'}):''}</small></div><div class="grow cal-event-content">${calendarProjectLabel(e)}${e.project===true?'':'<strong>'+esc(e.title)+'</strong>'}<small><span class="ai34-agenda-category">${esc(e.project||e.session?e.type:ai34Category(e))}</span> · ${esc(pretty(e.date))}</small></div>${btn(e.project?'Open':'Edit',e.project?'open-project':e.session?'v2-edit':'edit-event','ghost small',e.session?'sessions:'+e.id:e.id)}${e.project||e.session?'':`<button class="icon-btn" data-action="delete-event" data-id="${esc(e.id)}" aria-label="Delete event">✕</button>`}</div>`;}
 function dashboard(){const p=state.projects,active=p.filter(x=>['Filming','Editing','Ready'].includes(x.status)),published=p.filter(x=>x.status==='Published'),due=entries().filter(e=>e.date>=today()&&(!e.project||p.find(x=>x.id===e.id)?.status!=='Published')).slice(0,5);const metric=(label,val,note,i,target)=>`<a class="metric overview-link" href="#${target}"><div class="metric-top">${label}<span class="metric-icon">${icon(i)}</span></div><div class="metric-value">${val}</div><div class="metric-note">${note}</div></a>`;
-return head('YOUR CREATIVE WORKSPACE','Creator overview','Plan, film, edit and publish — one project at a time.')+dashboard21()+`<div class="metrics">${metric('Total projects',p.length,'All video projects','projects','projects/all')}${metric('In production',active.length,'Filming, editing or ready','activity','projects/production')}${metric('Published',published.length,'Completed videos','check','projects/published')}${metric('Equipment',state.equipment.length,'Items in your inventory','equipment','equipment/all')}</div><div class="split"><section class="panel"><div class="panel-head"><h2>Production pipeline</h2><a class="text-link" href="#projects">All projects ↗</a></div><div class="pipeline">${statuses.map(s=>{const n=p.filter(x=>x.status===s).length;return `<div class="pipeline-row"><span>${s}</span>${bar(p.length?Math.round(n/p.length*100):0)}<span>${n}</span></div>`;}).join('')}</div></section><section class="panel"><div class="panel-head"><h2>Upcoming schedule</h2><a class="text-link" href="#calendar">Calendar ↗</a></div>${due.length?due.map(eventRow).join(''):empty('calendar','Nothing scheduled','Add a publish date or calendar event.',btn('+ Add event','new-event','ghost small'))}</section></div><section class="panel"><div class="panel-head"><h2>Recent projects</h2><a class="text-link" href="#projects">View all ↗</a></div>${p.length?p.slice().reverse().slice(0,5).map(x=>`<div class="list-row"><div class="metric-icon">${icon('projects')}</div><div class="grow"><strong>${esc(x.title)}</strong><small>${esc(x.type)} · ${esc(pretty(x.date))}</small></div>${status(x.status)}${btn('Open','open-project','ghost small',x.id)}</div>`).join(''):empty('projects','Start your first project','Create a video project and organize the shots, checklist and publish date.',btn('+ New project','new-project','ghost small'))}</section>`;}
+return head('YOUR CREATIVE WORKSPACE','Creator overview','Plan, film, edit and publish — one project at a time.')+`<p class="muted small-text" id="overview-refresh-status"></p>`+dashboard21()+`<div class="metrics">${metric('Total projects',p.length,'All video projects','projects','projects/all')}${metric('In production',active.length,'Filming, editing or ready','activity','projects/production')}${metric('Published',published.length,'Completed videos','check','projects/published')}${metric('Equipment',state.equipment.length,'Items in your inventory','equipment','equipment/all')}</div><div class="split"><section class="panel"><div class="panel-head"><h2>Production pipeline</h2><a class="text-link" href="#projects">All projects ↗</a></div><div class="pipeline">${statuses.map(s=>{const n=p.filter(x=>x.status===s).length;return `<div class="pipeline-row"><span>${s}</span>${bar(p.length?Math.round(n/p.length*100):0)}<span>${n}</span></div>`;}).join('')}</div></section><section class="panel"><div class="panel-head"><h2>Upcoming schedule</h2><a class="text-link" href="#calendar">Calendar ↗</a></div>${due.length?due.map(eventRow).join(''):empty('calendar','Nothing scheduled','Add a publish date or calendar event.',btn('+ Add event','new-event','ghost small'))}</section></div><section class="panel"><div class="panel-head"><h2>Recent projects</h2><a class="text-link" href="#projects">View all ↗</a></div>${p.length?p.slice().reverse().slice(0,5).map(x=>`<div class="list-row"><div class="metric-icon">${icon('projects')}</div><div class="grow"><strong>${esc(x.title)}</strong><small>${esc(x.type)} · ${esc(pretty(x.date))}</small></div>${status(x.status)}${btn('Open','open-project','ghost small',x.id)}</div>`).join(''):empty('projects','Start your first project','Create a video project and organize the shots, checklist and publish date.',btn('+ New project','new-project','ghost small'))}</section>`;}
 const options=(arr,selected)=>arr.map(x=>`<option${x===selected?' selected':''}>${esc(x)}</option>`).join('');
 function projectCards(){const p=state.projects.filter(x=>(filter==='In production'?['Filming','Editing','Ready'].includes(x.status):filter==='All'||x.status===filter)&&`${x.title} ${x.description} ${x.type}`.toLowerCase().includes(search.toLowerCase()));return p.length?`<div class="card-grid">${p.map(x=>`<article class="project-card"><div class="card-top"><span class="muted small-text">${esc(x.type)}</span>${status(x.status)}</div><h2>${esc(x.title)}</h2><p class="card-description">${esc(x.description||'No description added.')}</p><div class="muted small-text">Publish: ${esc(pretty(x.date))}</div>${progress(x)}<div class="card-bottom project-card-actions">${btn('Open project','open-project','primary',x.id)}${btn('Edit','edit-project','ghost',x.id)}${btn('Delete','delete-project','danger',x.id)}</div></article>`).join('')}</div>`:empty('projects','No matching projects',state.projects.length?'Try changing your search or filter.':'Add your first video to start planning.',btn('+ New project','new-project','ghost small'));}
 function projects(){return head('PRODUCTION','Video projects','Manage ideas, shot lists, deadlines and production status.',btn('+ New project','new-project'))+`<div class="toolbar"><input class="search" id="project-search" aria-label="Search projects" placeholder="Search projects…" value="${esc(search)}"><select id="project-filter" aria-label="Filter project status">${options(['All','In production',...statuses],filter)}</select></div><div id="project-results">${projectCards()}</div>`;}
@@ -224,8 +486,8 @@ return summary+(a.length?`<div class="card-grid">${a.map(x=>`<article class="equ
 <p class="card-description">${esc(x.notes||'No notes added.')}</p><div class="card-bottom">${btn('Edit item','edit-equipment','ghost',x.id)}${btn('Delete','delete-equipment','danger',x.id)}</div></article>`).join('')}</div>`:empty('equipment','No matching equipment',state.equipment.length?'Try changing your search or filter.':'Catalog your cameras, lenses, lights and other gear.',btn('+ Add gear','new-equipment','ghost small')));}
 function equipment(){return head('GEAR LIBRARY','Equipment inventory','Keep track of your gear, condition and notes.',btn('+ Add gear','new-equipment'))+gearInvestmentPanel()+`<div class="toolbar">${btn('Manage categories','21-categories','ghost')} ${btn('Bulk import','21-import','ghost','equipment')}</div><div class="toolbar"><input class="search" id="equipment-search" aria-label="Search equipment" placeholder="Search equipment…" value="${esc(equipSearch)}"><select id="equipment-filter" aria-label="Filter equipment category">${options(['All',...equipmentCategories()],equipFilter)}</select></div><div id="equipment-results">${equipmentCards()}</div>`;}
 function calendar(){const y=month.getFullYear(),m=month.getMonth(),first=new Date(y,m,1),start=new Date(y,m,1-first.getDay()),all=entries().filter(e=>ai34Filter==='All'||ai34Category(e)===ai34Filter),days=Array.from({length:42},(_,i)=>new Date(start.getFullYear(),start.getMonth(),start.getDate()+i));const monthEvents=all.filter(e=>e.date.startsWith(`${y}-${String(m+1).padStart(2,'0')}`));return head('SCHEDULING','Content calendar','See publish dates, filming sessions and production milestones.')+`<section class="panel calendar-panel"><div class="panel-head"><div class="calendar-controls"><button class="icon-btn" data-action="prev-month" aria-label="Previous month">‹</button><h2>${first.toLocaleDateString(undefined,{month:'long',year:'numeric'})}</h2><button class="icon-btn" data-action="next-month" aria-label="Next month">›</button></div>${btn('Today','today-month','ghost small')}</div>${ai34CalendarTools()}<div class="calendar-grid">${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(d=>`<div class="weekday">${d}</div>`).join('')}${days.map(d=>{const key=dateKey(d);return `<div class="day ${d.getMonth()!==m?'other':''} ${key===today()?'today':''}"><button class="daynum" data-action="new-event" data-id="${key}" aria-label="Add event on ${key}">${d.getDate()}</button>${all.filter(e=>e.date===key).map(e=>`<button class="event-chip ${e.project?'':'custom'} ${ai34Color(e)}" title="${esc(e.title)}" data-action="${e.project?'open-project':e.session?'v2-edit':'edit-event'}" data-id="${esc(e.session?'sessions:'+e.id:e.id)}">${esc(e.title)}</button>`).join('')}</div>`;}).join('')}</div></section><section class="panel agenda"><div class="panel-head"><h2>Monthly agenda</h2><span class="muted small-text">${monthEvents.length} scheduled</span></div>${monthEvents.length?monthEvents.map(eventRow).join(''):empty('calendar','No scheduled content','Click a day to add an event or assign a publish date to a project.')}</section>`;}
-function settings(){return head('WORKSPACE','Settings & backups','Your data stays on the computer hosting Unbound.')+`<div class="notice">Password login is enabled; HTTP is not encrypted. Use a trusted private network only. Never expose port 8787 directly to the internet.</div><div class="settings-grid">${UnboundTheme.settingsPanel()}<section class="panel"><div class="panel-head"><h2>Export workspace</h2></div><p>Download a JSON backup of all workspace modules (excluding credentials).</p>${btn('Download backup','export')}</section><section class="panel"><div class="panel-head"><h2>Restore workspace</h2></div><p>Import a previously exported backup. V2.1 backups replace all workspace records; older backups replace only the modules they contain. Export first.</p>${btn('Import backup','import','ghost')}</section><section class="panel"><div class="panel-head"><h2>Sample workspace</h2></div><p>Add example projects and gear inspired by TwitchdPrints. Existing records are preserved.</p>${btn('Add sample data','sample','ghost')}</section><section class="panel"><div class="panel-head"><h2>Local storage</h2></div><p>Data is saved in the server’s SQLite database and shared across browsers connected to this server. Use Refresh to see changes made on another device.</p><p>Projects: ${state.projects.length} · Equipment: ${state.equipment.length} · Events: ${state.events.length}</p></section>${backupPanel()}${brandingPanel()}</div>`;}
-function render(){if(!loaded)return;renderLogo();const r=route(),tab=r.startsWith('project/')?'projects':r;aiProjectRestore(r);$('#nav').innerHTML=nav.map(([k,t])=>`<a href="#${k}" class="nav-item ${tab===k?'active':''}" ${tab===k?'aria-current="page"':''}>${icon(k)}<span>${t}</span></a>`).join('');$('#crumb').textContent=nav.find(n=>n[0]===tab)?.[1]||'Overview';$('#content').innerHTML=r.startsWith('project/')?detail(r.slice(8))+aiProjectPanel(r.slice(8)):(specs[r]?modulePage(r):({dashboard,projects,calendar,equipment,settings,ai:aiPage}[r]||dashboard)());if(r==='settings')backupStatus();if(r==='analytics')status21();if(aiProjectView())aiStatus();mountNasBackupMonitor(r==='dashboard');}
+function settings(){return head('WORKSPACE','Settings & backups','Your data stays on the computer hosting Unbound.')+`<div class="notice">Password login is enabled; HTTP is not encrypted. Use a trusted private network only. Never expose port 8787 directly to the internet.</div><div class="settings-grid">${UnboundTheme.settingsPanel()}${overviewRefresh.settingsPanel()}<section class="panel"><div class="panel-head"><h2>Export workspace</h2></div><p>Download a JSON backup of all workspace modules (excluding credentials).</p>${btn('Download backup','export')}</section><section class="panel"><div class="panel-head"><h2>Restore workspace</h2></div><p>Import a previously exported backup. V2.1 backups replace all workspace records; older backups replace only the modules they contain. Export first.</p>${btn('Import backup','import','ghost')}</section><section class="panel"><div class="panel-head"><h2>Sample workspace</h2></div><p>Add example projects and gear inspired by TwitchdPrints. Existing records are preserved.</p>${btn('Add sample data','sample','ghost')}</section><section class="panel"><div class="panel-head"><h2>Local storage</h2></div><p>Data is saved in the server’s SQLite database and shared across browsers connected to this server. Use Refresh to see changes made on another device.</p><p>Projects: ${state.projects.length} · Equipment: ${state.equipment.length} · Events: ${state.events.length}</p></section>${backupPanel()}${brandingPanel()}</div>`;}
+function render(){if(!loaded)return;renderLogo();const r=route(),tab=r.startsWith('project/')?'projects':r;aiProjectRestore(r);$('#nav').innerHTML=nav.map(([k,t])=>`<a href="#${k}" class="nav-item ${tab===k?'active':''}" ${tab===k?'aria-current="page"':''}>${icon(k)}<span>${t}</span></a>`).join('');$('#crumb').textContent=nav.find(n=>n[0]===tab)?.[1]||'Overview';$('#content').innerHTML=r.startsWith('project/')?detail(r.slice(8))+aiProjectPanel(r.slice(8)):(specs[r]?modulePage(r):({dashboard,projects,calendar,equipment,settings,ai:aiPage}[r]||dashboard)());if(r==='settings')backupStatus();if(r==='analytics')status21();if(aiProjectView())aiStatus();mountNasBackupMonitor(r==='dashboard');overviewRefresh.rendered();}
 const field=(label,name,value='',kind='text',required=false)=>`<div class="form-field"><label for="f-${name}">${label}</label>${kind==='textarea'?`<textarea id="f-${name}" name="${name}" maxlength="10000" ${required?'required':''}>${esc(value)}</textarea>`:`<input id="f-${name}" name="${name}" type="${kind}" value="${esc(value)}" ${required?'required':''} ${kind==='text'?'maxlength="500"':''}>`}</div>`;
 const selectField=(label,name,arr,val)=>`<div class="form-field"><label for="f-${name}">${label}</label><select id="f-${name}" name="${name}">${options(arr,val)}</select></div>`;
 function openModal(title,fields,save,leadingActions=''){$('#modal').classList.remove('ai34-wide','ai34-film','unbound-shot-editor');
