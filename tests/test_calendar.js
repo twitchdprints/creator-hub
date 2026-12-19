@@ -339,3 +339,67 @@ vm.runInContext(
 
     console.log('PASS calendar category mapping, shared palette and Light mode override');
 }
+
+
+// Explicit event category takes precedence over its title.
+{
+    const assert = require('node:assert/strict');
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const vm = require('node:vm');
+
+    const source = fs.readFileSync(
+        path.join(__dirname, '../static/v30.js'), 'utf8'
+    );
+
+    const lines = source.split('\n');
+
+    const definitions = [
+        'const ai34Categories=',
+        'function ai34Category(',
+        'function ai34Color('
+    ].map(prefix => {
+        const line = lines.find(x => x.startsWith(prefix));
+        assert.ok(line, prefix);
+        return line;
+    }).join('\n');
+
+    const api = vm.runInNewContext(
+        definitions + '\n({ai34Category, ai34Color})'
+    );
+
+    for (const title of [
+        'Rest', 'Rest day', 'Recovery', 'Recovery day',
+        'REST DAY', 'recovery day', 'Personal appointment'
+    ]) {
+        const event = {
+            id: 'existing-event',
+            title,
+            type: 'Rest / Recovery'
+        };
+
+        assert.equal(api.ai34Category(event), 'Rest / Recovery');
+        assert.equal(api.ai34Color(event), 'rest');
+
+        event.type = 'Other';
+
+        assert.equal(api.ai34Category(event), 'Other');
+        assert.equal(api.ai34Color(event), 'other-kind');
+
+        event.type = 'Rest / Recovery';
+
+        assert.equal(api.ai34Color(event), 'rest');
+    }
+
+    assert.equal(
+        api.ai34Category({project: true}), 'Publishing'
+    );
+
+    assert.equal(
+        api.ai34Category({session: true}), 'Filming'
+    );
+
+    console.log(
+        'PASS explicit calendar category and category transitions'
+    );
+}
