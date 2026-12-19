@@ -69,3 +69,48 @@ assert.equal(f.theme(), 'dim');
 assert.match(f.status.textContent, /session/);
 
 console.log('PASS Dim mode, legacy preferences, system compatibility, persistence and browser metadata');
+
+
+// UI-001: Clean active navigation with accessible focus.
+{
+    const assert = require('node:assert/strict');
+    const fs = require('node:fs');
+    const path = require('node:path');
+
+    const css = fs.readFileSync(
+        path.join(__dirname, '../static/style.css'),
+        'utf8'
+    );
+
+    const rules = [...css.matchAll(
+        /#nav \.nav-item\.active,\s*#nav \.nav-item\[aria-current="page"\]\s*\{([^}]+)\}/g
+    )];
+
+    assert.equal(rules.length, 2);
+
+    for (const rule of rules) {
+        assert.match(rule[1], /box-shadow:\s*none;/);
+    }
+
+    assert.match(rules[0][1], /background:\s*#66517f;/);
+    assert.match(rules[0][1], /color:\s*#ffffff;/);
+
+    const focus = css.match(
+        /#nav \.nav-item:focus-visible\s*\{([^}]+)\}/
+    );
+
+    assert.ok(focus);
+    assert.match(
+        focus[1],
+        /outline:\s*2px solid var\(--accent\);/
+    );
+
+    assert.doesNotMatch(
+        css,
+        /box-shadow:\s*inset (3px 0|0 -3px) 0 #d9c9ff/
+    );
+
+    console.log(
+        'PASS UI-001 clean navigation and accessible focus'
+    );
+}
