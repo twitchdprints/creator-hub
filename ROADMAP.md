@@ -2,6 +2,7 @@
 
 ## Current development direction
 
+- v0.3.2-rc.3: calendar category maintenance correction.
 - v0.3.2-rc.2: workflow stabilization and release validation.
 - Private Alpha: independent tester environments, onboarding,
   security validation and open feedback.
