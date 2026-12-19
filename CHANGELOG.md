@@ -1,5 +1,64 @@
 # Changelog
 
+## v0.3.2-rc.2 - December 18, 2026
+
+Private Alpha release candidate.
+
+### Identity and appearance
+- Unbound branding and creator-focused visual identity.
+- Light, Dark, Dim and system appearance preferences.
+- Persistent appearance settings and improved navigation.
+- Clickable Overview dashboard summary cards.
+
+### Creator workflows
+- Project-aware Creator's Assistant conversations.
+- Improved conversation history and project isolation.
+- AI response truncation detection and import protection.
+- Offline AI simulation and demonstration fixtures.
+- Improved structured shot editing and mobile usability.
+- Manual workflows remain available without AI.
+
+### Calendar
+- Direct calendar event creation and date selection.
+- Optional project association and visible project labels.
+- Event editing, rescheduling and deletion.
+- Consistent calendar dialog footer actions.
+- Category colors preserved across appearance modes.
+
+### Equipment
+- Optional equipment purchase costs.
+- Automatic category subtotals and investment totals.
+- Recorded, missing and zero-cost filters.
+
+### Infrastructure and reliability
+- Read-only NAS backup monitoring.
+- Asset fingerprinting and cache invalidation.
+- Improved SQLite connection lifecycle management.
+- API test socket resource cleanup.
+- Corrected development sandbox bootstrap.
+- Expanded automated regression coverage and GitHub CI.
+
+### Validation
+- Desktop and mobile acceptance testing completed.
+- All four identified calendar defects resolved.
+- Calendar creation, rescheduling and deletion verified.
+- Calendar colors verified across three appearance modes
+  on desktop and mobile.
+- Full automated regression suite passed before release
+  metadata preparation.
+
+### Release status
+- Pre-release software, not a stable public release.
+- Production deployment requires backup and verification.
+- External Alpha access requires separate workspace
+  isolation and security validation.
+
+### Versioning
+New releases adopt pre-1.0 version numbering.
+Historical version identifiers and Git tags are retained.
+Version 1.0.0 is reserved for the first stable public release.
+
+
 ## 3.1.5 — reconstructed development baseline
 - V3.0: workspace-aware AI, consent, usage limits, reports and approvals.
 - V3.1 phases 1–3: formatted responses, creator profile, saved conversations, cost estimates, production plan approval, calendar and structured shots.
