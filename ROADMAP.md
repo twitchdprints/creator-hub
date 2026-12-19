@@ -2,6 +2,9 @@
 
 ## Current development direction
 
+- v0.3.2-rc.4: navigation polish, Overview card
+  regression protection and automatic dashboard refresh.
+  Sandbox acceptance complete; production QA pending.
 - v0.3.2-rc.3: calendar category maintenance correction.
 - v0.3.2-rc.2: workflow stabilization and release validation.
 - Private Alpha: independent tester environments, onboarding,
