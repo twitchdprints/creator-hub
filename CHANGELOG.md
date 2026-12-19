@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.3.2-rc.3 - December 18, 2026
+
+### Fixed
+- CAL-003B: Respect explicitly selected calendar event categories.
+- Remove legacy title-based Rest / Recovery classification override.
+- Ensure calendar colors and filters reflect saved categories.
+
+### Validation
+- Full automated regression suite passed.
+- Targeted desktop and mobile sandbox acceptance: 10/10.
+- No database migration or configuration changes required.
+
 ## v0.3.2-rc.2 - December 18, 2026
 
 Private Alpha release candidate.
