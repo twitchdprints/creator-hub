@@ -1,5 +1,41 @@
 # Changelog
 
+## v0.3.2-rc.4 - December 19, 2026
+
+### Added
+- UI-003: Configurable automatic Overview refresh.
+- Browser-local refresh preferences: Off, 30, 60, 120
+  or 300 seconds.
+- Visible last-refreshed timestamp.
+- Automatic refresh disabled by default.
+
+### Improved
+- UI-001: Remove curved active navigation shadows while
+  preserving selection visibility and keyboard focus.
+- UI-002: Verify existing clickable Overview cards and
+  add permanent navigation regression protection.
+- Protect automatic refresh against concurrent saves,
+  stale responses, open dialogs and active editing.
+- Retain dashboard data during temporary connection
+  failures and retry automatically.
+- Preserve independent NAS backup monitoring.
+
+### Validation
+- UI-001 sandbox acceptance: 10/10.
+- UI-002 sandbox acceptance: 13/13.
+- UI-003 sandbox acceptance: 16/16.
+- Total targeted sandbox acceptance: 39/39.
+- Full automated regression suite and feature CI passed.
+- No database migrations, backend changes or new
+  dependencies.
+- No additional paid AI or YouTube API requests.
+
+### Release status
+- Private Alpha release candidate.
+- Production and TV acceptance pending.
+- Automatic software-version reload remains a future
+  improvement.
+
 ## v0.3.2-rc.3 - December 18, 2026
 
 ### Fixed
