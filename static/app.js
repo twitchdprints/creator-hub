@@ -223,13 +223,13 @@ return summary+(a.length?`<div class="card-grid">${a.map(x=>`<article class="equ
 <div class="gear-purchase-cost">${gearCostCents(x.purchaseCost)===null?'<span class="muted small-text">Price not recorded</span>':gearMoney(gearCostCents(x.purchaseCost))}</div>
 <p class="card-description">${esc(x.notes||'No notes added.')}</p><div class="card-bottom">${btn('Edit item','edit-equipment','ghost',x.id)}${btn('Delete','delete-equipment','danger',x.id)}</div></article>`).join('')}</div>`:empty('equipment','No matching equipment',state.equipment.length?'Try changing your search or filter.':'Catalog your cameras, lenses, lights and other gear.',btn('+ Add gear','new-equipment','ghost small')));}
 function equipment(){return head('GEAR LIBRARY','Equipment inventory','Keep track of your gear, condition and notes.',btn('+ Add gear','new-equipment'))+gearInvestmentPanel()+`<div class="toolbar">${btn('Manage categories','21-categories','ghost')} ${btn('Bulk import','21-import','ghost','equipment')}</div><div class="toolbar"><input class="search" id="equipment-search" aria-label="Search equipment" placeholder="Search equipment…" value="${esc(equipSearch)}"><select id="equipment-filter" aria-label="Filter equipment category">${options(['All',...equipmentCategories()],equipFilter)}</select></div><div id="equipment-results">${equipmentCards()}</div>`;}
-function calendar(){const y=month.getFullYear(),m=month.getMonth(),first=new Date(y,m,1),start=new Date(y,m,1-first.getDay()),all=entries().filter(e=>ai34Filter==='All'||ai34Category(e)===ai34Filter),days=Array.from({length:42},(_,i)=>new Date(start.getFullYear(),start.getMonth(),start.getDate()+i));const monthEvents=all.filter(e=>e.date.startsWith(`${y}-${String(m+1).padStart(2,'0')}`));return head('SCHEDULING','Content calendar','See publish dates, filming sessions and production milestones.',btn('+ Add event','new-event'))+`<section class="panel calendar-panel"><div class="panel-head"><div class="calendar-controls"><button class="icon-btn" data-action="prev-month" aria-label="Previous month">‹</button><h2>${first.toLocaleDateString(undefined,{month:'long',year:'numeric'})}</h2><button class="icon-btn" data-action="next-month" aria-label="Next month">›</button></div>${btn('Today','today-month','ghost small')}</div>${ai34CalendarTools()}<div class="calendar-grid">${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(d=>`<div class="weekday">${d}</div>`).join('')}${days.map(d=>{const key=dateKey(d);return `<div class="day ${d.getMonth()!==m?'other':''} ${key===today()?'today':''}"><button class="daynum" data-action="new-event" data-id="${key}" aria-label="Add event on ${key}">${d.getDate()}</button>${all.filter(e=>e.date===key).map(e=>`<button class="event-chip ${e.project?'':'custom'} ${ai34Color(e)}" title="${esc(e.title)}" data-action="${e.project?'open-project':e.session?'v2-edit':'edit-event'}" data-id="${esc(e.session?'sessions:'+e.id:e.id)}">${esc(e.title)}</button>`).join('')}</div>`;}).join('')}</div></section><section class="panel agenda"><div class="panel-head"><h2>Monthly agenda</h2><span class="muted small-text">${monthEvents.length} scheduled</span></div>${monthEvents.length?monthEvents.map(eventRow).join(''):empty('calendar','No scheduled content','Click a day to add an event or assign a publish date to a project.')}</section>`;}
+function calendar(){const y=month.getFullYear(),m=month.getMonth(),first=new Date(y,m,1),start=new Date(y,m,1-first.getDay()),all=entries().filter(e=>ai34Filter==='All'||ai34Category(e)===ai34Filter),days=Array.from({length:42},(_,i)=>new Date(start.getFullYear(),start.getMonth(),start.getDate()+i));const monthEvents=all.filter(e=>e.date.startsWith(`${y}-${String(m+1).padStart(2,'0')}`));return head('SCHEDULING','Content calendar','See publish dates, filming sessions and production milestones.')+`<section class="panel calendar-panel"><div class="panel-head"><div class="calendar-controls"><button class="icon-btn" data-action="prev-month" aria-label="Previous month">‹</button><h2>${first.toLocaleDateString(undefined,{month:'long',year:'numeric'})}</h2><button class="icon-btn" data-action="next-month" aria-label="Next month">›</button></div>${btn('Today','today-month','ghost small')}</div>${ai34CalendarTools()}<div class="calendar-grid">${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(d=>`<div class="weekday">${d}</div>`).join('')}${days.map(d=>{const key=dateKey(d);return `<div class="day ${d.getMonth()!==m?'other':''} ${key===today()?'today':''}"><button class="daynum" data-action="new-event" data-id="${key}" aria-label="Add event on ${key}">${d.getDate()}</button>${all.filter(e=>e.date===key).map(e=>`<button class="event-chip ${e.project?'':'custom'} ${ai34Color(e)}" title="${esc(e.title)}" data-action="${e.project?'open-project':e.session?'v2-edit':'edit-event'}" data-id="${esc(e.session?'sessions:'+e.id:e.id)}">${esc(e.title)}</button>`).join('')}</div>`;}).join('')}</div></section><section class="panel agenda"><div class="panel-head"><h2>Monthly agenda</h2><span class="muted small-text">${monthEvents.length} scheduled</span></div>${monthEvents.length?monthEvents.map(eventRow).join(''):empty('calendar','No scheduled content','Click a day to add an event or assign a publish date to a project.')}</section>`;}
 function settings(){return head('WORKSPACE','Settings & backups','Your data stays on the computer hosting Unbound.')+`<div class="notice">Password login is enabled; HTTP is not encrypted. Use a trusted private network only. Never expose port 8787 directly to the internet.</div><div class="settings-grid">${UnboundTheme.settingsPanel()}<section class="panel"><div class="panel-head"><h2>Export workspace</h2></div><p>Download a JSON backup of all workspace modules (excluding credentials).</p>${btn('Download backup','export')}</section><section class="panel"><div class="panel-head"><h2>Restore workspace</h2></div><p>Import a previously exported backup. V2.1 backups replace all workspace records; older backups replace only the modules they contain. Export first.</p>${btn('Import backup','import','ghost')}</section><section class="panel"><div class="panel-head"><h2>Sample workspace</h2></div><p>Add example projects and gear inspired by TwitchdPrints. Existing records are preserved.</p>${btn('Add sample data','sample','ghost')}</section><section class="panel"><div class="panel-head"><h2>Local storage</h2></div><p>Data is saved in the server’s SQLite database and shared across browsers connected to this server. Use Refresh to see changes made on another device.</p><p>Projects: ${state.projects.length} · Equipment: ${state.equipment.length} · Events: ${state.events.length}</p></section>${backupPanel()}${brandingPanel()}</div>`;}
 function render(){if(!loaded)return;renderLogo();const r=route(),tab=r.startsWith('project/')?'projects':r;aiProjectRestore(r);$('#nav').innerHTML=nav.map(([k,t])=>`<a href="#${k}" class="nav-item ${tab===k?'active':''}" ${tab===k?'aria-current="page"':''}>${icon(k)}<span>${t}</span></a>`).join('');$('#crumb').textContent=nav.find(n=>n[0]===tab)?.[1]||'Overview';$('#content').innerHTML=r.startsWith('project/')?detail(r.slice(8))+aiProjectPanel(r.slice(8)):(specs[r]?modulePage(r):({dashboard,projects,calendar,equipment,settings,ai:aiPage}[r]||dashboard)());if(r==='settings')backupStatus();if(r==='analytics')status21();if(aiProjectView())aiStatus();mountNasBackupMonitor(r==='dashboard');}
 const field=(label,name,value='',kind='text',required=false)=>`<div class="form-field"><label for="f-${name}">${label}</label>${kind==='textarea'?`<textarea id="f-${name}" name="${name}" maxlength="10000" ${required?'required':''}>${esc(value)}</textarea>`:`<input id="f-${name}" name="${name}" type="${kind}" value="${esc(value)}" ${required?'required':''} ${kind==='text'?'maxlength="500"':''}>`}</div>`;
 const selectField=(label,name,arr,val)=>`<div class="form-field"><label for="f-${name}">${label}</label><select id="f-${name}" name="${name}">${options(arr,val)}</select></div>`;
-function openModal(title,fields,save){$('#modal').classList.remove('ai34-wide','ai34-film','unbound-shot-editor');
-if(title==='Edit shot')$('#modal').classList.add('unbound-shot-editor');if(title==='Review production plan')$('#modal').classList.add('ai34-wide');ai34ModalMessage('',false);$('#modal-title').textContent=title;$('#modal-fields').innerHTML=fields;modalSave=save;$('#modal').showModal();$('#modal-fields').querySelector('input,select,textarea')?.focus();}
+function openModal(title,fields,save,leadingActions=''){$('#modal').classList.remove('ai34-wide','ai34-film','unbound-shot-editor');
+if(title==='Edit shot')$('#modal').classList.add('unbound-shot-editor');if(title==='Review production plan')$('#modal').classList.add('ai34-wide');ai34ModalMessage('',false);$('#modal-title').textContent=title;$('#modal-fields').innerHTML=fields;$('#modal-leading-actions').innerHTML=leadingActions;modalSave=save;$('#modal').showModal();$('#modal-fields').querySelector('input,select,textarea')?.focus();}
 function projectModal(id){const p=state.projects.find(x=>x.id===id);openModal(p?'Edit project':'New video project',field('Project title','title',p?.title,'text',true)+`<div class="form-row">${selectField('Content type','type',types,p?.type||types[0])}${selectField('Production status','status',statuses,p?.status||statuses[0])}</div>`+field('Target publish date','date',p?.date,'date')+field('Description / creative notes','description',p?.description,'textarea'),async f=>{if(!f.title.trim())return false;const record={...f,title:f.title.trim(),id:p?.id||uid(),shots:p?.shots||[],checklist:p?.checklist||[]};const ok=await update(s=>{if(p)s.projects=s.projects.map(x=>x.id===p.id?record:x);else s.projects.push(record);},p?'Project updated.':'Project created.');if(ok&&!p)go('project/'+record.id);return ok;});}
 function equipModal(id){const p=state.equipment.find(x=>x.id===id);openModal(p?'Edit gear':'Add equipment',field('Equipment name','name',p?.name,'text',true)+`<div class="form-row">${selectField('Category','category',equipmentCategories(),p?.category||equipmentCategories()[0])}${selectField('Condition','condition',conditions,p?.condition||conditions[0])}</div>`+`<div class="form-field">
 <label for="gear-purchase-cost">Purchase cost (USD, optional)</label>
@@ -248,11 +248,44 @@ const item={...p,...f,name:f.name.trim(),id:p?.id||uid()};
 if(cents===null)delete item.purchaseCost;
 else item.purchaseCost=Math.floor(cents/100)+'.'+String(cents%100).padStart(2,'0');
 return update(s=>{if(p)s.equipment=s.equipment.map(x=>x.id===p.id?item:x);else s.equipment.push(item);},'Equipment saved.');});}
-function eventModal(id,date){const p=state.events.find(x=>x.id===id);const projectField=moduleField(['projectId','Project (optional)','project'],p);openModal(p?'Edit calendar event':'Add calendar event',projectField+field('Event title','title',p?.title,'text',true)+`<div class="form-row">${field('Date','date',p?.date||date||today(),'date',true)}${selectField('Event type','type',eventTypes,p?.type||eventTypes[0])}</div>`+field('Notes','notes',p?.notes,'textarea')+
-(p?`<button type="button" class="btn danger"
-data-action="delete-event"
-data-id="${esc(p.id)}">Delete event</button>`:''),f=>{if(!f.title.trim())return false;const item={...p,...f,title:f.title.trim(),id:p?.id||uid()};
-if(!item.projectId)delete item.projectId;return update(s=>{if(p)s.events=s.events.map(x=>x.id===p.id?item:x);else s.events.push(item);},'Calendar event saved.');});}
+function eventModal(id,date){
+    const p=state.events.find(x=>x.id===id);
+    const projectField=moduleField(
+        ['projectId','Project (optional)','project'],p
+    );
+    const leadingActions=p?`<button type="button"
+        class="btn danger"
+        data-action="delete-event"
+        data-id="${esc(p.id)}">Delete event</button>`:'';
+
+    openModal(
+        p?'Edit calendar event':'Add calendar event',
+        projectField+
+        field('Event title','title',p?.title,'text',true)+
+        `<div class="form-row">${
+            field('Date','date',p?.date||date||today(),'date',true)
+        }${
+            selectField('Event type','type',eventTypes,
+                p?.type||eventTypes[0])
+        }</div>`+
+        field('Notes','notes',p?.notes,'textarea'),
+        f=>{
+            if(!f.title.trim())return false;
+            const item={
+                ...p,...f,title:f.title.trim(),id:p?.id||uid()
+            };
+            if(!item.projectId)delete item.projectId;
+            return update(s=>{
+                if(p)s.events=s.events.map(
+                    x=>x.id===p.id?item:x
+                );
+                else s.events.push(item);
+            },'Calendar event saved.');
+        },
+        leadingActions
+    );
+}
+
 function projectBulkTasks(id,kind){
  if(!['shots','checklist'].includes(kind))return;
  const p=state.projects.find(x=>x.id===id);if(!p||!p[kind].length)return;

@@ -5,18 +5,21 @@ const vm = require('node:vm');
 const src = fs.readFileSync('static/app.js', 'utf8');
 
 const start = src.indexOf('function eventModal(id,date){');
-const ending = "'Calendar event saved.');});}";
-const end = src.indexOf(ending, start);
+const end = src.indexOf('function projectBulkTasks(', start);
 
 assert(start >= 0 && end > start);
 
-const modalSource = src.slice(start, end + ending.length);
+const modalSource = src.slice(start, end);
 const handlerStart = src.indexOf("case 'delete-event':");
 const handlerEnd = src.indexOf("case 'prev-month':", handlerStart);
 
 assert(handlerStart >= 0 && handlerEnd > handlerStart);
 
 let fields = '';
+let footer = '';
+let saveModal;
+let selectedDate;
+let nextId = 0;
 let approved = true;
 let saveOK = true;
 let closed = 0;
@@ -42,13 +45,21 @@ const state = {
 
 const ctx = vm.createContext({
     state,
-    field: () => '',
+    field: (label,name,value) => {
+        if(name==='date') selectedDate=value;
+        return '';
+    },
+    uid: () => 'created-'+(++nextId),
     selectField: () => '',
     moduleField: () => '<select name="projectId"></select>',
     eventTypes: ['Planning'],
     today: () => '2026-12-16',
     esc: String,
-    openModal: (title, html) => { fields = html; },
+    openModal: (title, html, save, leading='') => {
+        fields = html;
+        footer = leading;
+        saveModal = save;
+    },
     confirm: () => approved,
     $: () => dialog,
     update: async fn => {
@@ -69,12 +80,14 @@ vm.runInContext(
 
 (async () => {
     ctx.eventModal('test');
-    assert(fields.includes('Delete event'));
-    assert(fields.includes('type="button"'));
-    assert(fields.includes('data-id="test"'));
+    assert(!fields.includes('Delete event'));
+    assert(footer.includes('Delete event'));
+    assert(footer.includes('type="button"'));
+    assert(footer.includes('data-id="test"'));
 
     ctx.eventModal(null);
     assert(!fields.includes('Delete event'));
+    assert.equal(footer,'');
 
     const button = {inside:true, isConnected:true};
 
@@ -103,6 +116,84 @@ vm.runInContext(
     });
     assert.equal(state.events.length, 0);
     assert.equal(closed, 1);
+
+
+    // Create a standalone event from a selected date.
+    ctx.eventModal(null,'2026-12-21');
+    assert.equal(selectedDate,'2026-12-21');
+    assert.equal(footer,'');
+
+    assert(await saveModal({
+        title:'  Calendar QA event  ',
+        date:'2026-12-21',
+        type:'Planning',
+        notes:'Test notes',
+        projectId:''
+    }));
+
+    const created=state.events[0];
+    assert.equal(created.title,'Calendar QA event');
+    assert.equal(created.date,'2026-12-21');
+    assert.equal(created.projectId,undefined);
+
+    // Create a project-linked event.
+    ctx.eventModal(null,'2026-12-22');
+
+    assert(await saveModal({
+        title:'Linked QA event',
+        date:'2026-12-22',
+        type:'Planning',
+        notes:'',
+        projectId:'project'
+    }));
+
+    assert.equal(state.events.length,2);
+    const linked=state.events[1];
+    assert.equal(linked.projectId,'project');
+
+    // Reschedule without replacing the event ID.
+    ctx.eventModal(linked.id);
+    assert.equal(selectedDate,'2026-12-22');
+    assert(footer.includes('Delete event'));
+
+    assert(await saveModal({
+        title:linked.title,
+        date:'2026-12-23',
+        type:linked.type,
+        notes:linked.notes,
+        projectId:linked.projectId
+    }));
+
+    const moved=state.events.find(e=>e.id===linked.id);
+    assert.equal(moved.date,'2026-12-23');
+    assert.equal(moved.projectId,'project');
+    assert.equal(state.events.length,2);
+
+    // Failed save must preserve the existing record.
+    saveOK=false;
+    ctx.eventModal(linked.id);
+
+    assert.equal(await saveModal({
+        ...moved,date:'2026-12-24'
+    }),false);
+
+    assert.equal(
+        state.events.find(e=>e.id===linked.id).date,
+        '2026-12-23'
+    );
+
+    saveOK=true;
+
+    // New-event dialogs must not inherit Delete.
+    ctx.eventModal(null);
+    assert.equal(footer,'');
+    assert.equal(selectedDate,'2026-12-16');
+
+    assert.equal(state.projects.length,1);
+    assert.equal(state.sessions.length,1);
+    assert.equal(state.events.length,2);
+
+    console.log('PASS calendar creation, selected date, project association, rescheduling and failed save');
 
     console.log('PASS calendar modal deletion, cancellation, failed save, agenda deletion and unrelated record preservation');
 })().catch(e => {
@@ -177,4 +268,74 @@ vm.runInContext(
     console.log(
         'PASS calendar project links, sessions, publication dates, rename, missing projects and escaping'
     );
+}
+
+
+// Calendar toolbar and shared modal footer wiring.
+{
+    const html=fs.readFileSync('static/index.html','utf8');
+    const tools=fs.readFileSync('static/v30.js','utf8');
+
+    assert(html.includes(
+        '<div class="modal-actions"><div id="modal-leading-actions"></div>'
+    ));
+    assert(tools.includes(
+        'data-action="new-event">+ Add event</button>'
+    ));
+    assert(tools.includes('calendar-create-hint'));
+    assert(src.includes(
+        "case 'new-event':eventModal(null,id);break;"
+    ));
+    assert(src.includes(
+        "$('#modal-leading-actions').innerHTML=leadingActions;"
+    ));
+
+    console.log('PASS calendar toolbar and modal footer wiring');
+}
+
+// Calendar category palette regression protection.
+{
+    const css=fs.readFileSync('static/style.css','utf8');
+    const tools=fs.readFileSync('static/v30.js','utf8');
+
+    const start=tools.indexOf('const ai34Categories=');
+    const end=tools.indexOf('function ai34CalendarTools(',start);
+
+    assert(start>=0 && end>start);
+
+    const context=vm.createContext({});
+    vm.runInContext(tools.slice(start,end),context);
+
+    const palette=[
+        ['Filming','film','#609af4'],
+        ['Editing','edit','#e4ac5b'],
+        ['Publishing','publish','#a184ed'],
+        ['Planning','plan','#54b6b6'],
+        ['Rest / Recovery','rest','#52b788'],
+        ['Other','other-kind','#909098']
+    ];
+
+    for(const [type,kind,color] of palette){
+        assert.equal(
+            context.ai34Color({type,title:'Test event'}),
+            kind
+        );
+
+        assert(css.includes(
+            `.event-chip.${kind}, .ai34-chip.${kind}, `+
+            `.ai34-agenda-row.${kind} { `+
+            `--ai34-category-color: ${color}; }`
+        ));
+    }
+
+    assert(css.includes(
+        ':root[data-theme="light"] .event-chip.custom'+
+        '{color:#14151b;background:var(--ai34-category-color, #909098)}'
+    ));
+
+    assert(!css.includes(
+        '.event-chip.custom{color:#23394b;background:#dce8f4}'
+    ));
+
+    console.log('PASS calendar category mapping, shared palette and Light mode override');
 }
