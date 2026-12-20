@@ -35,6 +35,31 @@ def number(value):
     return None
 
 
+def monitor_environment_allowed(
+    hostname, root, data_dir, port, simulate_ai, home
+):
+    host = hostname.split(".")[0]
+    root = root.resolve()
+
+    if data_dir.resolve() != (root / "data").resolve():
+        return False
+
+    if simulate_ai:
+        return (
+            host == "twitchd-dev"
+            and root == (home / "creator-hub-sandbox").resolve()
+            and port == 8788
+        )
+
+    return (
+        host == "twitchd-nas"
+        and root == (
+            home / "twitchdprints-creator-hub-v2"
+        ).resolve()
+        and port == 8787
+    )
+
+
 class MoonrakerMonitor:
     def __init__(self, enabled=False):
         self.enabled = enabled

@@ -1,10 +1,13 @@
 import unittest
-from unittest.mock import patch
+from unittest.mock import patch, MagicMock
+from pathlib import Path
+import json
 
 from klipper_monitor import (
     MoonrakerMonitor,
     INFO_PATH,
     STATUS_PATH,
+    monitor_environment_allowed,
 )
 
 INFO = {
@@ -126,6 +129,83 @@ class KlipperMonitorTests(unittest.TestCase):
         monitor = MoonrakerMonitor(enabled=True)
         with self.assertRaises(ValueError):
             monitor._get("/printer/restart")
+
+
+    def test_environment_restrictions(self):
+        home = Path("/tmp/unbound-test-home")
+        sandbox = home / "creator-hub-sandbox"
+        prod = home / "twitchdprints-creator-hub-v2"
+
+        cases = [
+            ("twitchd-dev", sandbox, 8788, True, True),
+            ("twitchd-nas", prod, 8787, False, True),
+            ("twitchd-dev", sandbox, 8788, False, False),
+            ("twitchd-nas", prod, 8787, True, False),
+            ("twitchd-nas", prod, 8788, False, False),
+            ("twitchd-dev", prod, 8787, False, False),
+            ("unknown", prod, 8787, False, False),
+            ("twitchd-nas", home, 8787, False, False),
+        ]
+
+        for host, root, port, simulated, expected in cases:
+            with self.subTest(host=host, port=port,
+                              simulated=simulated):
+                self.assertEqual(
+                    monitor_environment_allowed(
+                        host, root, root / "data",
+                        port, simulated, home
+                    ),
+                    expected
+                )
+
+        self.assertFalse(monitor_environment_allowed(
+            "twitchd-nas", prod, home / "other-data",
+            8787, False, home
+        ))
+
+    def test_read_only_http(self):
+        monitor = MoonrakerMonitor(enabled=True)
+        response = MagicMock()
+        response.status = 200
+        response.read.return_value = json.dumps(
+            {"result": INFO}
+        ).encode()
+
+        with patch(
+            "klipper_monitor.http.client.HTTPConnection"
+        ) as factory:
+            connection = factory.return_value
+            connection.getresponse.return_value = response
+
+            self.assertEqual(monitor._get(INFO_PATH), INFO)
+            connection.request.assert_called_once_with(
+                "GET", INFO_PATH
+            )
+            connection.close.assert_called_once()
+
+    def test_connection_recovery(self):
+        monitor = MoonrakerMonitor(enabled=True)
+
+        with patch.object(
+            monitor, "_get",
+            side_effect=[TimeoutError(), INFO, STATUS]
+        ) as request:
+            first = monitor.status()
+            self.assertEqual(
+                first["connection"], "unreachable"
+            )
+
+            monitor._updated -= 31
+
+            recovered = monitor.status()
+            self.assertEqual(
+                recovered["connection"], "online"
+            )
+            self.assertEqual(recovered["state"], "printing")
+            self.assertEqual(
+                recovered["progress_percent"], 25
+            )
+            self.assertEqual(request.call_count, 3)
 
 
 if __name__ == "__main__":

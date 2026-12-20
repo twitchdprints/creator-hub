@@ -9,7 +9,7 @@ import json
 from hub21 import YoutubeWorker
 from nas_backup import NasBackupMonitor
 from workstation_backup import WorkstationBackupMonitor
-from klipper_monitor import MoonrakerMonitor
+from klipper_monitor import MoonrakerMonitor, monitor_environment_allowed
 from agent30 import Agent, AgentError
 import os
 import socket
@@ -272,12 +272,17 @@ def main():
     parser.add_argument('--set-password',action='store_true',help='Create or reset password while server is stopped')
     parser.add_argument('--secure-cookie',action='store_true',help='Require HTTPS for session cookie (behind HTTPS reverse proxy)')
     parser.add_argument('--simulate-ai',action='store_true',help='Use fixed offline AI fixtures on the development sandbox only')
-    parser.add_argument('--enable-klipper-monitor', action='store_true', help='Enable live VZBot monitoring in Sandbox only')
+    parser.add_argument('--enable-klipper-monitor', action='store_true', help='Enable read-only VZBot monitoring in an approved environment')
     args = parser.parse_args()
     if args.simulate_ai and (socket.gethostname().split('.')[0]!='twitchd-dev' or ROOT.resolve()!=(Path.home()/'creator-hub-sandbox').resolve() or args.data_dir.resolve()!=(ROOT/'data').resolve() or args.port!=8788):
         raise SystemExit('Simulation is restricted to the twitchd-dev sandbox on port 8788 and its own data directory.')
-    if args.enable_klipper_monitor and not args.simulate_ai:
-        raise SystemExit('Live Klipper monitoring is restricted to the development sandbox for now.')
+    if args.enable_klipper_monitor and not monitor_environment_allowed(
+        socket.gethostname(), ROOT, args.data_dir,
+        args.port, args.simulate_ai, Path.home()
+    ):
+        raise SystemExit(
+            'Klipper monitoring requires an approved environment.'
+        )
     Handler.db_path = args.data_dir.resolve() / 'creator-hub.sqlite3'
     init_db(Handler.db_path)
     if args.set_password:
