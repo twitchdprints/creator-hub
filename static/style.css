@@ -778,3 +778,86 @@ a.cal-project-link:focus-visible{
         margin-inline-end: 0;
     }
 }
+
+/* UI-005 — Workstation backup monitor */
+
+.workstation-backup {
+    border-bottom: 1px solid var(--line);
+    padding-bottom: 16px;
+    margin-bottom: 16px;
+    min-width: 0;
+}
+
+.workstation-backup [hidden] {
+    display: none;
+}
+
+.workstation-backup .panel-head {
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.workstation-backup .nas-backup-progress {
+    height: 8px;
+}
+
+.workstation-folder-details {
+    margin-top: 12px;
+}
+
+.workstation-folder-details summary {
+    cursor: pointer;
+    padding: 10px 0;
+    font-size: 13px;
+}
+
+.workstation-folder-details summary:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+}
+
+.workstation-folder-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--line);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}
+
+.workstation-folder-row span {
+    color: var(--muted);
+}
+
+.workstation-backup
+.nas-backup-status[data-state="completed"] {
+    background: #265742;
+    color: #fff;
+}
+
+.workstation-backup
+.nas-backup-status[data-state="warning"] {
+    background: #805b25;
+    color: #fff;
+}
+
+/* UI-005 — Reported workstation transfer totals */
+.workstation-transfer {
+    display: grid;
+    gap: 4px;
+    margin: 12px 0;
+}
+
+.workstation-transfer strong {
+    font-size: clamp(22px, 3vw, 30px);
+    font-weight: 750;
+    overflow-wrap: anywhere;
+}
+
+.workstation-backup
+.nas-backup-status[data-state="interrupted"] {
+    background: #805b25;
+    color: #fff;
+}
