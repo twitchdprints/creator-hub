@@ -646,6 +646,21 @@ function mountWorkstationBackupMonitor(parent) {
             <small class="muted" data-ws="transferNote" hidden>Updated as folder summaries become available.</small>
         </div>
 
+        <div class="mini-metrics backup-metric-cubes">
+            <div>Transfer speed
+                <strong data-ws="speed">--</strong>
+            </div>
+            <div>Time remaining
+                <strong data-ws="eta">--</strong>
+            </div>
+            <div>Files transferred
+                <strong data-ws="files">--</strong>
+            </div>
+            <div>Current folder
+                <strong data-ws="folder">--</strong>
+            </div>
+        </div>
+
         <div class="nas-backup-details">
             <div>
                 <span>Last successful live backup</span>
@@ -706,6 +721,9 @@ function mountWorkstationBackupMonitor(parent) {
         put('last', 'Not available');
         put('next', 'Not available');
         put('heartbeat', '');
+        for (const key of ['speed', 'eta', 'files', 'folder']) {
+            put(key, '--');
+        }
         el('transferArea').hidden = true;
         el('transferNote').hidden = true;
         el('progressArea').hidden = true;
@@ -758,6 +776,13 @@ function mountWorkstationBackupMonitor(parent) {
         put('heartbeat', x.heartbeat_at
             ? 'Last report: ' + formatDate(x.heartbeat_at)
             : '');
+
+        put('speed', '--');
+        put('eta', '--');
+        put('files', '--');
+        put('folder',
+            x.status === 'running' && x.current_folder
+                ? x.current_folder : '--');
 
         const bytes = x.bytes_reported;
 
@@ -957,6 +982,21 @@ function mountNasBackupMonitor(show) {
 
 
 
+        <div class="mini-metrics backup-metric-cubes">
+            <div>Transfer speed
+                <strong data-nas="speed">--</strong>
+            </div>
+            <div>Time remaining
+                <strong data-nas="eta">--</strong>
+            </div>
+            <div>Files transferred
+                <strong data-nas="files">--</strong>
+            </div>
+            <div>Current folder
+                <strong data-nas="folder">--</strong>
+            </div>
+        </div>
+
         <div class="nas-backup-details">
             <div>
                 <span>Last observed successful backup</span>
@@ -968,23 +1008,6 @@ function mountNasBackupMonitor(show) {
             </div>
         </div>
 
-            <details class="backup-transfer-details" data-nas="details" hidden>
-                <summary>Transfer details</summary>
-            <div class="mini-metrics">
-                <div>Transfer speed
-                    <strong data-nas="speed">--</strong>
-                </div>
-                <div>Time remaining
-                    <strong data-nas="eta">--</strong>
-                </div>
-                <div>Files transferred
-                    <strong data-nas="files">--</strong>
-                </div>
-                <div>Current folder
-                    <strong data-nas="folder">--</strong>
-                </div>
-            </div>
-            </details>
 
         <p class="muted small-text">
             <span data-nas="updated"></span>
@@ -1049,7 +1072,9 @@ function mountNasBackupMonitor(show) {
 
     function unavailable(message) {
         el('progressArea').hidden = true;
-        el('details').hidden = true;
+        for (const key of ['speed', 'eta', 'files', 'folder']) {
+            put(key, '--');
+        }
         el('status').dataset.state = 'unavailable';
         put('status', 'Unavailable');
         put('message', message);
@@ -1124,7 +1149,11 @@ function mountNasBackupMonitor(show) {
             const p = x.progress;
 
             el('progressArea').hidden = !p;
-            el('details').hidden = !p;
+            if (!p) {
+                for (const key of ['speed', 'eta', 'files', 'folder']) {
+                    put(key, '--');
+                }
+            }
 
             if (p) {
                 const percent = Math.min(
