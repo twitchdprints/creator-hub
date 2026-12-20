@@ -331,7 +331,7 @@ function calendarProjectLabel(e){
 
 function eventRow(e){const d=dateObj(e.date);return `<div class="list-row ai34-agenda-row ${ai34Color(e)}"><div class="datebox"><strong>${Number.isFinite(d.getTime())?d.getDate():'–'}</strong><small>${Number.isFinite(d.getTime())?d.toLocaleDateString(undefined,{month:'short'}):''}</small></div><div class="grow cal-event-content">${calendarProjectLabel(e)}${e.project===true?'':'<strong>'+esc(e.title)+'</strong>'}<small><span class="ai34-agenda-category">${esc(e.project||e.session?e.type:ai34Category(e))}</span> · ${esc(pretty(e.date))}</small></div>${btn(e.project?'Open':'Edit',e.project?'open-project':e.session?'v2-edit':'edit-event','ghost small',e.session?'sessions:'+e.id:e.id)}${e.project||e.session?'':`<button class="icon-btn" data-action="delete-event" data-id="${esc(e.id)}" aria-label="Delete event">✕</button>`}</div>`;}
 function dashboard(){const p=state.projects,active=p.filter(x=>['Filming','Editing','Ready'].includes(x.status)),published=p.filter(x=>x.status==='Published'),due=entries().filter(e=>e.date>=today()&&(!e.project||p.find(x=>x.id===e.id)?.status!=='Published')).slice(0,5);const metric=(label,val,note,i,target)=>`<a class="metric overview-link" href="#${target}"><div class="metric-top">${label}<span class="metric-icon">${icon(i)}</span></div><div class="metric-value">${val}</div><div class="metric-note">${note}</div></a>`;
-return head('YOUR CREATIVE WORKSPACE','Creator overview','Plan, film, edit and publish — one project at a time.')+`<p class="muted small-text" id="overview-refresh-status"></p>`+dashboard21()+`<div class="metrics">${metric('Total projects',p.length,'All video projects','projects','projects/all')}${metric('In production',active.length,'Filming, editing or ready','activity','projects/production')}${metric('Published',published.length,'Completed videos','check','projects/published')}${metric('Equipment',state.equipment.length,'Items in your inventory','equipment','equipment/all')}</div><div class="split"><section class="panel"><div class="panel-head"><h2>Production pipeline</h2><a class="text-link" href="#projects">All projects ↗</a></div><div class="pipeline">${statuses.map(s=>{const n=p.filter(x=>x.status===s).length;return `<div class="pipeline-row"><span>${s}</span>${bar(p.length?Math.round(n/p.length*100):0)}<span>${n}</span></div>`;}).join('')}</div></section><section class="panel"><div class="panel-head"><h2>Upcoming schedule</h2><a class="text-link" href="#calendar">Calendar ↗</a></div>${due.length?due.map(eventRow).join(''):empty('calendar','Nothing scheduled','Add a publish date or calendar event.',btn('+ Add event','new-event','ghost small'))}</section></div><section class="panel"><div class="panel-head"><h2>Recent projects</h2><a class="text-link" href="#projects">View all ↗</a></div>${p.length?p.slice().reverse().slice(0,5).map(x=>`<div class="list-row"><div class="metric-icon">${icon('projects')}</div><div class="grow"><strong>${esc(x.title)}</strong><small>${esc(x.type)} · ${esc(pretty(x.date))}</small></div>${status(x.status)}${btn('Open','open-project','ghost small',x.id)}</div>`).join(''):empty('projects','Start your first project','Create a video project and organize the shots, checklist and publish date.',btn('+ New project','new-project','ghost small'))}</section>`;}
+return head('YOUR CREATIVE WORKSPACE','Creator overview','Plan, film, edit and publish — one project at a time.')+`<p class="muted small-text" id="overview-refresh-status"></p>`+dashboard21()+`<div class="metrics">${metric('Total projects',p.length,'All video projects','projects','projects/all')}${metric('In production',active.length,'Filming, editing or ready','activity','projects/production')}${metric('Published',published.length,'Completed videos','check','projects/published')}${metric('Equipment',state.equipment.length,'Items in your inventory','equipment','equipment/all')}</div><div class="overview-layout"><div class="overview-columns"><div class="overview-column overview-production"><section class="panel"><div class="panel-head"><h2>Production pipeline</h2><a class="text-link" href="#projects">All projects ↗</a></div><div class="pipeline">${statuses.map(s=>{const n=p.filter(x=>x.status===s).length;return `<div class="pipeline-row"><span>${s}</span>${bar(p.length?Math.round(n/p.length*100):0)}<span>${n}</span></div>`;}).join('')}</div></section></div><div class="overview-column overview-schedule"><section class="panel"><div class="panel-head"><h2>Upcoming schedule</h2><a class="text-link" href="#calendar">Calendar ↗</a></div>${due.length?due.map(eventRow).join(''):empty('calendar','Nothing scheduled','Add a publish date or calendar event.',btn('+ Add event','new-event','ghost small'))}</section></div><div class="overview-column overview-recent"><section class="panel"><div class="panel-head"><h2>Recent projects</h2><a class="text-link" href="#projects">View all ↗</a></div>${p.length?p.slice().reverse().slice(0,5).map(x=>`<div class="list-row"><div class="metric-icon">${icon('projects')}</div><div class="grow"><strong>${esc(x.title)}</strong><small>${esc(x.type)} · ${esc(pretty(x.date))}</small></div>${status(x.status)}${btn('Open','open-project','ghost small',x.id)}</div>`).join(''):empty('projects','Start your first project','Create a video project and organize the shots, checklist and publish date.',btn('+ New project','new-project','ghost small'))}</section></div><div class="overview-column overview-printers"></div></div></div>`;}
 const options=(arr,selected)=>arr.map(x=>`<option${x===selected?' selected':''}>${esc(x)}</option>`).join('');
 function projectCards(){const p=state.projects.filter(x=>(filter==='In production'?['Filming','Editing','Ready'].includes(x.status):filter==='All'||x.status===filter)&&`${x.title} ${x.description} ${x.type}`.toLowerCase().includes(search.toLowerCase()));return p.length?`<div class="card-grid">${p.map(x=>`<article class="project-card"><div class="card-top"><span class="muted small-text">${esc(x.type)}</span>${status(x.status)}</div><h2>${esc(x.title)}</h2><p class="card-description">${esc(x.description||'No description added.')}</p><div class="muted small-text">Publish: ${esc(pretty(x.date))}</div>${progress(x)}<div class="card-bottom project-card-actions">${btn('Open project','open-project','primary',x.id)}${btn('Edit','edit-project','ghost',x.id)}${btn('Delete','delete-project','danger',x.id)}</div></article>`).join('')}</div>`:empty('projects','No matching projects',state.projects.length?'Try changing your search or filter.':'Add your first video to start planning.',btn('+ New project','new-project','ghost small'));}
 function projects(){return head('PRODUCTION','Video projects','Manage ideas, shot lists, deadlines and production status.',btn('+ New project','new-project'))+`<div class="toolbar"><input class="search" id="project-search" aria-label="Search projects" placeholder="Search projects…" value="${esc(search)}"><select id="project-filter" aria-label="Filter project status">${options(['All','In production',...statuses],filter)}</select></div><div id="project-results">${projectCards()}</div>`;}
@@ -606,11 +606,14 @@ function mountWorkstationBackupMonitor(parent) {
 
     panel.innerHTML = `
         <div class="panel-head">
-            <div>
+            <div class="backup-heading">
+                <svg class="backup-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="13" rx="2"/><path d="M2 20h20M8 16l-2 4M16 16l2 4"/></svg>
+                <div>
                 <h2>Lenovo Legion 7i → NAS</h2>
                 <small class="muted" data-ws="mode">
                     Read-only backup monitoring
                 </small>
+                </div>
             </div>
             <span class="status nas-backup-status"
                   data-ws="status" role="status">
@@ -622,13 +625,12 @@ function mountWorkstationBackupMonitor(parent) {
             Retrieving workstation status...
         </p>
 
+        <div class="backup-activity">
         <div class="workstation-transfer"
              data-ws="transferArea" hidden>
             <small class="muted">Reported data copied</small>
             <strong data-ws="bytes">--</strong>
-            <small class="muted">
-                Updated as folder summaries become available.
-            </small>
+
         </div>
 
         <div data-ws="progressArea" hidden>
@@ -639,6 +641,9 @@ function mountWorkstationBackupMonitor(parent) {
             </progress>
             <p class="muted small-text"
                data-ws="progressText"></p>
+        </div>
+
+            <small class="muted" data-ws="transferNote" hidden>Updated as folder summaries become available.</small>
         </div>
 
         <div class="nas-backup-details">
@@ -702,6 +707,7 @@ function mountWorkstationBackupMonitor(parent) {
         put('next', 'Not available');
         put('heartbeat', '');
         el('transferArea').hidden = true;
+        el('transferNote').hidden = true;
         el('progressArea').hidden = true;
         el('details').hidden = true;
         el('folders').textContent = '';
@@ -761,6 +767,7 @@ function mountWorkstationBackupMonitor(parent) {
             x.status !== 'unavailable';
 
         el('transferArea').hidden = !hasBytes;
+        el('transferNote').hidden = !hasBytes;
 
         if (hasBytes) {
             const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
@@ -912,11 +919,14 @@ function mountNasBackupMonitor(show) {
 
     panel.innerHTML = `
         <div class="panel-head">
-            <div>
+            <div class="backup-heading">
+                <svg class="backup-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18h12a4 4 0 0 0 0-8h-1A6 6 0 0 0 6 9a4.5 4.5 0 0 0 1 9Z"/></svg>
+                <div>
                 <h2>NAS Cloud Backup</h2>
                 <small class="muted" data-nas="mode">
                     Google Drive
                 </small>
+                </div>
             </div>
             <span class="status nas-backup-status"
                   data-nas="status" role="status">
@@ -924,7 +934,12 @@ function mountNasBackupMonitor(show) {
             </span>
         </div>
 
-        <div data-nas="progressArea" hidden>
+        <p class="muted" data-nas="message">
+            Retrieving backup status...
+        </p>
+
+        <div class="backup-activity" data-nas="progressArea" hidden>
+            <small class="muted">Current folder transfer</small>
             <div class="nas-backup-total"
                  data-nas="total"></div>
 
@@ -937,6 +952,24 @@ function mountNasBackupMonitor(show) {
             <p class="muted small-text"
                data-nas="percent"></p>
 
+
+        </div>
+
+
+
+        <div class="nas-backup-details">
+            <div>
+                <span>Last observed successful backup</span>
+                <strong data-nas="last">Not available</strong>
+            </div>
+            <div>
+                <span>Next scheduled backup</span>
+                <strong data-nas="next">Not available</strong>
+            </div>
+        </div>
+
+            <details class="backup-transfer-details" data-nas="details" hidden>
+                <summary>Transfer details</summary>
             <div class="mini-metrics">
                 <div>Transfer speed
                     <strong data-nas="speed">--</strong>
@@ -951,22 +984,7 @@ function mountNasBackupMonitor(show) {
                     <strong data-nas="folder">--</strong>
                 </div>
             </div>
-        </div>
-
-        <p class="muted" data-nas="message">
-            Retrieving backup status...
-        </p>
-
-        <div class="nas-backup-details">
-            <div>
-                <span>Last observed successful backup</span>
-                <strong data-nas="last">Not available</strong>
-            </div>
-            <div>
-                <span>Next scheduled backup</span>
-                <strong data-nas="next">Not available</strong>
-            </div>
-        </div>
+            </details>
 
         <p class="muted small-text">
             <span data-nas="updated"></span>
@@ -974,8 +992,10 @@ function mountNasBackupMonitor(show) {
         </p>
     `;
 
-    // UI-004A: backup monitoring follows creator workflows.
-    content.append(panel);
+    // UI-004B: place backups in available dashboard space.
+    const backupHost =
+        content.querySelector('.overview-layout') || content;
+    backupHost.append(panel);
 
     const cloudPanel = document.createElement('section');
     cloudPanel.className = 'overview-cloud-backup';
@@ -1015,7 +1035,9 @@ function mountNasBackupMonitor(show) {
     const stopWorkstation =
         mountWorkstationBackupMonitor(panel);
 
-    const stopKlipper = mountKlipperMonitor(content);
+    const stopKlipper = mountKlipperMonitor(
+        content.querySelector('.overview-printers') || content
+    );
 
     mountNasBackupMonitor.cleanup = () => {
         stopKlipper();
@@ -1027,6 +1049,7 @@ function mountNasBackupMonitor(show) {
 
     function unavailable(message) {
         el('progressArea').hidden = true;
+        el('details').hidden = true;
         el('status').dataset.state = 'unavailable';
         put('status', 'Unavailable');
         put('message', message);
@@ -1078,6 +1101,9 @@ function mountNasBackupMonitor(show) {
                 ? 'Google Drive - Sandbox simulation'
                 : 'Google Drive - Twitchd-NAS');
 
+            cloudPanel.dataset.simulated =
+                String(x.simulated === true);
+
             put('status', labels[x.state] || 'Unavailable');
             el('status').dataset.state =
                 labels[x.state] ? x.state : 'unavailable';
@@ -1098,6 +1124,7 @@ function mountNasBackupMonitor(show) {
             const p = x.progress;
 
             el('progressArea').hidden = !p;
+            el('details').hidden = !p;
 
             if (p) {
                 const percent = Math.min(

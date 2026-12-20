@@ -888,36 +888,36 @@ a.cal-project-link:focus-visible{
     flex-wrap: wrap;
 }
 
-#content:has(> .nas-backup-panel) .panel-head {
+#content:has(> .overview-layout) .panel-head {
     margin-bottom: 10px;
 }
 
 @media (min-width: 900px) {
-    #content:has(> .nas-backup-panel) {
+    #content:has(> .overview-layout) {
         padding: 16px;
     }
 
-    #content:has(> .nas-backup-panel) .metrics {
+    #content:has(> .overview-layout) .metrics {
         grid-template-columns: repeat(4, minmax(0, 1fr));
         gap: 8px;
         margin-bottom: 12px;
     }
 
-    #content:has(> .nas-backup-panel) .metric {
+    #content:has(> .overview-layout) .metric {
         padding: 12px;
     }
 
-    #content:has(> .nas-backup-panel) .split {
+    #content:has(> .overview-layout) .split {
         grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 12px;
         margin-bottom: 12px;
     }
 
-    #content:has(> .nas-backup-panel) .panel {
+    #content:has(> .overview-layout) .panel {
         padding: 12px;
     }
 
-    #content:has(> .nas-backup-panel) .page-head {
+    #content:has(> .overview-layout) .page-head {
         margin-bottom: 12px;
     }
 }
@@ -1038,4 +1038,271 @@ a.cal-project-link:focus-visible{
 
 .klipper-panel [data-state="preheated"] {
     color: #e9c46a;
+}
+
+
+
+/* UI-004B — Four-column workflow dashboard */
+
+#content:has(> .overview-layout) {
+    max-width: none;
+    width: 100%;
+    min-width: 0;
+    margin-inline: 0;
+    box-sizing: border-box;
+}
+
+.overview-layout {
+    container-name: overview-workspace;
+    container-type: inline-size;
+    min-width: 0;
+}
+
+.overview-columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: stretch;
+    gap: 12px;
+}
+
+.overview-column {
+    display: grid;
+    min-width: 0;
+}
+
+.overview-column > .panel {
+    min-width: 0;
+    margin: 0;
+}
+
+.overview-column .panel-head {
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.overview-column .list-row {
+    flex-wrap: wrap;
+}
+
+.overview-column .grow {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.overview-printers:not(:has(> :not([hidden]))) {
+    display: none;
+}
+
+/* Separate backup cards without a shared visual border */
+
+#content:has(> .overview-layout) .nas-backup-panel {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: stretch;
+    gap: 12px;
+    margin: 12px 0 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+}
+
+@container overview-workspace (min-width: 800px) {
+    .overview-columns {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    #content:has(> .overview-layout) .nas-backup-panel {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@container overview-workspace (min-width: 1440px) {
+    .overview-columns {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .overview-columns:has(
+        > .overview-printers > :not([hidden])
+    ) {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+}
+
+/* UI-004B — Unified backup cards */
+
+.nas-backup-panel > .workstation-backup,
+.nas-backup-panel > .overview-cloud-backup {
+    min-width: 0;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 12px;
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.nas-backup-panel .panel-head {
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.nas-backup-panel .panel-head h2 {
+    font-size: 17px;
+    margin: 0;
+}
+
+.nas-backup-panel .nas-backup-total,
+.nas-backup-panel .workstation-transfer strong {
+    font-size: clamp(23px, 3vw, 32px);
+    font-weight: 750;
+    letter-spacing: -0.7px;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+}
+
+.nas-backup-panel .nas-backup-progress {
+    height: 8px;
+    margin-top: 8px;
+}
+
+.nas-backup-panel .workstation-transfer {
+    margin: 8px 0;
+}
+
+.nas-backup-panel .nas-backup-details {
+    margin-top: 10px;
+    padding-top: 10px;
+    gap: 8px;
+}
+
+.nas-backup-panel .backup-transfer-details,
+.nas-backup-panel .workstation-folder-details {
+    margin-top: 8px;
+}
+
+.nas-backup-panel details summary {
+    cursor: pointer;
+    padding: 8px 0;
+    color: var(--accent);
+    font-size: 13px;
+}
+
+.nas-backup-panel details summary:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+}
+
+.overview-cloud-backup[data-simulated="true"]
+.nas-backup-status {
+    background: var(--panel2);
+    color: var(--text);
+}
+
+
+/* UI-004B — Independent backup surfaces */
+
+.nas-backup-panel > .workstation-backup,
+.nas-backup-panel > .overview-cloud-backup {
+    background: var(--panel);
+    min-width: 0;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 12px;
+    margin: 0;
+}
+
+
+/* UI-004B — Final backup alignment */
+
+.backup-heading {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+
+.backup-icon {
+    width: 30px;
+    height: 30px;
+    flex: none;
+    color: var(--accent);
+}
+
+.nas-backup-panel > .workstation-backup,
+.nas-backup-panel > .overview-cloud-backup {
+    display: grid;
+    align-content: start;
+    gap: 8px;
+}
+
+.nas-backup-panel > section > .panel-head,
+.nas-backup-panel > section > p,
+.nas-backup-panel > section > details {
+    margin: 0;
+}
+
+.nas-backup-panel .backup-activity {
+    min-width: 0;
+}
+
+.nas-backup-panel .backup-activity > small:not([hidden]) {
+    display: block;
+}
+
+.nas-backup-panel .backup-activity .workstation-transfer {
+    margin: 0;
+    gap: 0;
+}
+
+.nas-backup-panel .nas-backup-details {
+    margin-top: 0;
+}
+
+.nas-backup-panel > section > details {
+    border-top: 1px solid var(--line);
+}
+
+@supports (grid-template-rows: subgrid) {
+    @container overview-workspace (min-width: 800px) {
+        .nas-backup-panel > .workstation-backup,
+        .nas-backup-panel > .overview-cloud-backup {
+            grid-row: 1 / span 6;
+            grid-template-rows: subgrid;
+        }
+
+        .nas-backup-panel > .workstation-backup {
+            grid-column: 1;
+        }
+
+        .nas-backup-panel > .overview-cloud-backup {
+            grid-column: 2;
+        }
+
+        .nas-backup-panel > section > .panel-head {
+            grid-row: 1;
+        }
+
+        .nas-backup-panel > section > [data-ws="message"],
+        .nas-backup-panel > section > [data-nas="message"] {
+            grid-row: 2;
+        }
+
+        .nas-backup-panel > section > .backup-activity {
+            grid-row: 3;
+        }
+
+        .nas-backup-panel > section > .nas-backup-details {
+            grid-row: 4;
+        }
+
+        .nas-backup-panel > section > details {
+            grid-row: 5;
+        }
+
+        .nas-backup-panel > section > p:last-child {
+            grid-row: 6;
+        }
+    }
 }
