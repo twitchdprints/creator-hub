@@ -1015,7 +1015,10 @@ function mountNasBackupMonitor(show) {
     const stopWorkstation =
         mountWorkstationBackupMonitor(panel);
 
+    const stopKlipper = mountKlipperMonitor(content);
+
     mountNasBackupMonitor.cleanup = () => {
+        stopKlipper();
         stopWorkstation();
         stopped = true;
         clearTimeout(timer);
@@ -1237,3 +1240,229 @@ window.addEventListener('hashchange',()=>{
     gearRefreshResults(false);
   }
 });
+
+/* UI-006A — Read-only Klipper monitor */
+
+function mountKlipperMonitor(parent) {
+    const panel = document.createElement('section');
+    panel.className = 'panel klipper-panel';
+    panel.hidden = true;
+
+    panel.innerHTML = `
+        <div class="klipper-head">
+            <svg class="klipper-icon" data-k="icon" viewBox="0 0 100 100"
+                 aria-hidden="true">
+                <g stroke="currentColor" stroke-width="2.5"
+                   fill="none" stroke-linejoin="round">
+                    <path d="M14 18 H78 V91 H14 Z
+                             M14 18 L30 5 H94 V78 L78 91
+                             M78 18 L94 5 M30 5 V18
+                             M94 78 L78 65 M20 39 H72
+                             M46 39 V53
+                             M22 76 H70 L85 64 H37 Z"/>
+                    <rect x="38" y="35" width="16"
+                          height="14" rx="2" fill="currentColor"/>
+                    <path d="M42 50 H50 L46 57 Z"
+                          fill="currentColor"/>
+                </g>
+            </svg>
+            <div class="klipper-title">
+                <h2>VZBot 330 AWD</h2>
+                <small class="muted">CoreXY · Klipper</small>
+            </div>
+            <span class="status" data-k="status"
+                  role="status">Connecting</span>
+        </div>
+
+        <div class="klipper-metrics">
+            <div>Nozzle<strong data-k="nozzle">--</strong></div>
+            <div>Bed<strong data-k="bed">--</strong></div>
+            <div>Progress<strong data-k="percent">--</strong></div>
+        </div>
+
+        <progress data-k="progress" max="100" value="0"
+                  aria-label="Printer progress" hidden></progress>
+
+        <p data-k="message" class="muted small-text" hidden></p>
+
+        <details>
+            <summary>Printer details</summary>
+            <div class="klipper-details">
+                <div>File: <span data-k="filename">--</span></div>
+                <div>Layers: <span data-k="layers">--</span></div>
+                <div>Temperature targets:
+                    <span data-k="targets">--</span>
+                </div>
+                <div>Observed: <span data-k="observed">--</span></div>
+                <small class="muted">Read-only · 30-second refresh</small>
+            </div>
+        </details>
+    `;
+
+    parent.append(panel);
+
+    const el = key => panel.querySelector('[data-k="' + key + '"]');
+    const put = (key, value) => { el(key).textContent = value; };
+    const temp = n => Number.isFinite(n) ? n.toFixed(1) + '°C' : '--';
+
+    let stopped = false;
+    let timer;
+    let controller;
+
+    function unavailable(message) {
+        panel.hidden = false;
+        put('status', 'Unavailable');
+        el('status').dataset.state = 'unavailable';
+        el('icon').dataset.state = 'unavailable';
+
+        for (const key of [
+            'nozzle', 'bed', 'percent', 'filename',
+            'layers', 'targets', 'observed'
+        ]) put(key, '--');
+
+        el('progress').hidden = true;
+        el('message').hidden = false;
+        put('message', message);
+    }
+
+    function render(data) {
+        panel.hidden = false;
+
+        const online = data.connection === 'online';
+        let state = online ? data.state : data.connection;
+
+        // Preserve active jobs, paused states and faults.
+        if (online && ['standby', 'complete', 'cancelled'].includes(state)) {
+            const heating = (actual, target) =>
+                Number.isFinite(actual) &&
+                Number.isFinite(target) &&
+                target > 0 && target - actual > 5;
+
+            if (heating(data.nozzle_c, data.nozzle_target_c) ||
+                heating(data.bed_c, data.bed_target_c)) {
+                state = 'heating';
+            } else if (
+                (data.nozzle_target_c > 0 || data.bed_target_c > 0) &&
+                [
+                    [data.nozzle_c, data.nozzle_target_c],
+                    [data.bed_c, data.bed_target_c]
+                ].every(([actual, target]) =>
+                    Number.isFinite(target) &&
+                    (target === 0 ||
+                     (target > 0 && Number.isFinite(actual) &&
+                      Math.abs(actual - target) <= 5))
+                )
+            ) {
+                state = 'preheated';
+            } else if (
+                data.nozzle_target_c === 0 &&
+                data.bed_target_c === 0 &&
+                (data.nozzle_c > 50 || data.bed_c > 40)
+            ) {
+                state = 'cooldown';
+            }
+        }
+
+        const label = String(state || 'unknown');
+
+        put('status', label.charAt(0).toUpperCase() + label.slice(1));
+        el('status').dataset.state = online ? label : 'unavailable';
+        el('icon').dataset.state = el('status').dataset.state;
+
+        put('nozzle', online ? temp(data.nozzle_c) : '--');
+        put('bed', online ? temp(data.bed_c) : '--');
+
+        const validProgress = online &&
+            Number.isFinite(data.progress_percent) &&
+            data.progress_percent >= 0 &&
+            data.progress_percent <= 100;
+
+        put('percent', validProgress ?
+            data.progress_percent.toFixed(1) + '%' : '--');
+
+        el('progress').hidden = !validProgress ||
+            !['printing', 'paused'].includes(data.state);
+
+        el('progress').value = validProgress ?
+            data.progress_percent : 0;
+
+        put('filename', online && data.filename ? data.filename : '--');
+
+        put('layers', online &&
+            Number.isFinite(data.current_layer) &&
+            Number.isFinite(data.total_layer) ?
+            data.current_layer + ' / ' + data.total_layer : '--');
+
+        put('targets', online ?
+            temp(data.nozzle_target_c) + ' / ' +
+            temp(data.bed_target_c) : '--');
+
+        const observed = new Date(data.observed_at || '');
+        put('observed', Number.isFinite(observed.getTime()) ?
+            observed.toLocaleString() : '--');
+
+        put('message', data.message || '');
+        el('message').hidden = !data.message;
+    }
+
+    async function refresh() {
+        if (stopped || !panel.isConnected) return;
+
+        if (document.hidden) {
+            timer = setTimeout(refresh, 30000);
+            return;
+        }
+
+        controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 8000);
+
+        try {
+            const response = await fetch('/api/klipper/status', {
+                signal: controller.signal,
+                cache: 'no-store'
+            });
+
+            if (stopped || !panel.isConnected) return;
+
+            if (response.status === 401) {
+                panel.hidden = true;
+                stopped = true;
+                return;
+            }
+
+            if (!response.ok) throw new Error('Request failed');
+
+            const data = await response.json();
+
+            if (stopped || !panel.isConnected) return;
+
+            if (data.connection === 'disabled') {
+                panel.hidden = true;
+                stopped = true;
+                return;
+            }
+
+            render(data);
+
+        } catch (error) {
+            if (!stopped && panel.isConnected) {
+                unavailable('Printer telemetry unavailable');
+            }
+        } finally {
+            clearTimeout(timeout);
+
+            if (!stopped && panel.isConnected) {
+                timer = setTimeout(refresh, 30000);
+            }
+        }
+    }
+
+    refresh();
+
+    return () => {
+        stopped = true;
+        clearTimeout(timer);
+        if (controller) controller.abort();
+        panel.remove();
+    };
+}

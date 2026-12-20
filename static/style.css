@@ -932,3 +932,110 @@ a.cal-project-link:focus-visible{
         padding-bottom: 16px;
     }
 }
+
+/* UI-006A — Compact CoreXY printer monitor */
+
+.klipper-panel {
+    margin-top: 12px;
+    padding: 12px;
+}
+
+.klipper-panel[hidden],
+.klipper-panel [hidden] {
+    display: none !important;
+}
+
+.klipper-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.klipper-icon {
+    width: 48px;
+    height: 48px;
+    color: var(--accent);
+    flex: none;
+}
+
+.klipper-title {
+    flex: 1;
+    min-width: 0;
+}
+
+.klipper-title h2 {
+    font-size: 17px;
+    margin: 0;
+}
+
+.klipper-metrics {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin: 10px 0;
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.klipper-metrics strong {
+    display: block;
+    color: var(--text);
+    font-size: 18px;
+    overflow-wrap: anywhere;
+}
+
+.klipper-panel progress {
+    width: 100%;
+    accent-color: var(--accent);
+}
+
+.klipper-panel details {
+    border-top: 1px solid var(--line);
+    padding-top: 8px;
+}
+
+.klipper-panel summary {
+    cursor: pointer;
+    color: var(--accent);
+    padding: 5px 0;
+}
+
+.klipper-details {
+    padding: 8px 0;
+    overflow-wrap: anywhere;
+}
+
+.klipper-panel [data-state="standby"],
+.klipper-panel [data-state="printing"],
+.klipper-panel [data-state="complete"] {
+    color: var(--green);
+}
+
+.klipper-panel [data-state="error"],
+.klipper-panel [data-state="shutdown"],
+.klipper-panel [data-state="unavailable"] {
+    color: var(--red);
+}
+
+/* UI-006A — Temperature transition indicators */
+
+.klipper-panel [data-state="heating"] {
+    color: #e9a04e;
+}
+
+.klipper-panel [data-state="cooldown"] {
+    color: #75b7ed;
+}
+
+.klipper-panel [data-state="standby"] {
+    color: var(--muted);
+}
+
+.klipper-panel [data-state="paused"] {
+    color: #e9c46a;
+}
+
+.klipper-panel [data-state="preheated"] {
+    color: #e9c46a;
+}

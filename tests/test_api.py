@@ -44,6 +44,10 @@ with tempfile.TemporaryDirectory() as td:
                     assert e.code == 404
             print('PASS theme HTTP GET/HEAD, MIME types and private path restrictions')
             assert req('/api/workstation-backup/status')[0]==401
+            with patch.object(H.klipper_monitor, 'status') as monitor:
+                assert req('/api/klipper/status')[0] == 401
+                monitor.assert_not_called()
+
             assert req('/api/ai/status')[0]==401
             assert req('/api/ai/ask',{'question':'hello'})[0]==401
             assert req('/api/login',{'password':'test-password-123'})[0]==200
@@ -78,6 +82,49 @@ with tempfile.TemporaryDirectory() as td:
                         e.close()
 
             print('PASS UI-005 authentication and read-only API')
+
+            # UI-006A: authenticated, read-only Klipper monitoring.
+            code, result = req('/api/klipper/status')
+            assert code == 200
+            assert result['connection'] == 'disabled'
+
+            with patch.object(
+                H, 'klipper_monitor',
+                server.MoonrakerMonitor(enabled=True)
+            ) as monitor:
+                with patch.object(monitor, '_get', side_effect=[
+                    {'klippy_connected': True, 'klippy_state': 'ready'},
+                    {'status': {
+                        'print_stats': {'state': 'standby', 'info': {}},
+                        'extruder': {'temperature': 25.35, 'target': 0},
+                        'heater_bed': {'temperature': 24.43, 'target': 0},
+                        'display_status': {'progress': 0},
+                    }},
+                ]) as request:
+                    code, result = req('/api/klipper/status')
+                    assert code == 200
+                    assert result['connection'] == 'online'
+                    assert result['state'] == 'standby'
+                    assert result['nozzle_c'] == 25.35
+                    assert request.call_count == 2
+
+                    for method in ('POST', 'PUT'):
+                        try:
+                            op.open(urllib.request.Request(
+                                base+'/api/klipper/status',
+                                data=b'{}',
+                                headers={'Content-Type':'application/json'},
+                                method=method
+                            ), timeout=10)
+                            raise AssertionError('Unexpected write access')
+                        except urllib.error.HTTPError as e:
+                            assert e.code == 404
+                            e.close()
+
+                    assert request.call_count == 2
+
+            print('PASS UI-006A authentication and read-only API')
+
 
             assert req('/api/ai/ask',{'question':'hello','consent':False})[0]==400
             def mock(req,timeout):
