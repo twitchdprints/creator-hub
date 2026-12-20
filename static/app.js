@@ -794,10 +794,13 @@ function mountWorkstationBackupMonitor(parent) {
         </div>
 
             <small class="muted" data-ws="transferNote" hidden>Updated as folder summaries become available.</small>
+            <small class="muted"
+                   data-ws="activityNote" hidden></small>
         </div>
 
         <div class="mini-metrics backup-metric-cubes">
-            <div>Transfer speed
+            <div title="Write throughput on the NAS share">
+                NAS write speed
                 <strong data-ws="speed">--</strong>
             </div>
             <div>Time remaining
@@ -871,6 +874,8 @@ function mountWorkstationBackupMonitor(parent) {
         put('last', 'Not available');
         put('next', 'Not available');
         put('heartbeat', '');
+        put('activityNote', '');
+        el('activityNote').hidden = true;
         for (const key of ['speed', 'eta', 'files', 'folder']) {
             put(key, '--');
         }
@@ -879,6 +884,65 @@ function mountWorkstationBackupMonitor(parent) {
         el('progressArea').hidden = true;
         el('details').hidden = true;
         el('folders').textContent = '';
+    }
+
+
+    function activityPresentation(x) {
+        const result = { speed: '--', note: '' };
+
+        if (x.status !== 'running' ||
+            x.mode !== 'live' || x.stale) {
+            return result;
+        }
+
+        const parts = [];
+        const activity = x.activity || {};
+        const speed = activity.share_write_mbps;
+
+        if (Number.isFinite(speed) &&
+            speed >= 0 && speed <= 100000) {
+            result.speed = speed.toFixed(1) + ' Mbps';
+        }
+
+        const started = Date.parse(x.started_at);
+        const heartbeat = Date.parse(x.heartbeat_at);
+
+        if (Number.isFinite(started) &&
+            Number.isFinite(heartbeat) &&
+            heartbeat >= started) {
+
+            const minutes = Math.floor(
+                (heartbeat - started) / 60000
+            );
+
+            const hours = Math.floor(minutes / 60);
+
+            parts.push(
+                'Elapsed at last report: ' +
+                hours + 'h ' + (minutes % 60) + 'm'
+            );
+        }
+
+        const logWrite = Date.parse(
+            activity.last_log_write_at
+        );
+
+        if (Number.isFinite(logWrite) &&
+            logWrite >= started &&
+            logWrite <= heartbeat) {
+            parts.push(
+                'Last log update: ' +
+                new Date(logWrite).toLocaleString()
+            );
+        }
+
+        result.note = parts.join(' · ');
+
+        if (x.simulated && result.note) {
+            result.note = 'Example: ' + result.note;
+        }
+
+        return result;
     }
 
     function display(x) {
@@ -927,7 +991,12 @@ function mountWorkstationBackupMonitor(parent) {
             ? 'Last report: ' + formatDate(x.heartbeat_at)
             : '');
 
-        put('speed', '--');
+        const activity = activityPresentation(x);
+
+        put('speed', activity.speed);
+        put('activityNote', activity.note);
+
+        el('activityNote').hidden = !activity.note;
         put('eta', '--');
         put('files', '--');
         put('folder',

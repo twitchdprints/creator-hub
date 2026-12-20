@@ -30,6 +30,54 @@ def count(value, maximum=2**53-1):
     return value
 
 
+
+# UI-005B: optional read-only transfer activity.
+def validate_activity(raw, started, heartbeat, now):
+    if not isinstance(raw, dict):
+        return None
+
+    try:
+        sample = timestamp(
+            raw.get("sampled_at"), optional=True
+        )
+        log_write = timestamp(
+            raw.get("last_log_write_at"), optional=True
+        )
+
+        speed = raw.get("share_write_mbps")
+
+        if log_write is not None:
+            require(started <= log_write <= heartbeat)
+
+        if speed is not None:
+            require(type(speed) in (int, float))
+            require(0 <= speed <= 100000)
+            require(sample is not None)
+            require(started <= sample <= heartbeat)
+
+            age = (now - sample).total_seconds()
+
+            if not -60 <= age < STALE_SECONDS:
+                speed = None
+                sample = None
+        else:
+            sample = None
+
+        return {
+            "share_write_mbps": speed,
+            "sampled_at": (
+                raw["sampled_at"] if sample else None
+            ),
+            "last_log_write_at": (
+                raw["last_log_write_at"]
+                if log_write else None
+            ),
+        }
+
+    except (ValueError, TypeError, OverflowError):
+        return None
+
+
 def validate_telemetry(data, device_id, folder_names, now=None):
     now = now or datetime.now(timezone.utc)
     require(isinstance(data, dict))
@@ -133,6 +181,16 @@ def validate_telemetry(data, device_id, folder_names, now=None):
         "mode": mode,
         "status": "unavailable" if stale else status,
         "reported_status": status,
+        "activity": (
+            validate_activity(
+                data.get("activity"),
+                started, heartbeat, now
+            )
+            if mode == "live"
+            and status == "running"
+            and not stale
+            else None
+        ),
         "stale": stale,
         "started_at": data["started_at"],
         "heartbeat_at": data["heartbeat_at"],
@@ -201,6 +259,7 @@ class WorkstationBackupMonitor:
             "heartbeat_at": None,
             "folders": [],
             "bytes_reported": None,
+            "activity": None,
             "folders_total": len(FOLDERS),
             "folders_completed": None,
         }
@@ -213,6 +272,13 @@ class WorkstationBackupMonitor:
             "schema_version": 1,
             "device_id": DEVICE_ID,
             "run_id": "sandbox-example",
+            "activity": {
+                "share_write_mbps": 10.9,
+                "sampled_at": stamp(now),
+                "last_log_write_at": stamp(
+                    now - timedelta(seconds=8)
+                ),
+            },
             "mode": "live",
             "status": "running",
             "started_at": stamp(now - timedelta(minutes=5)),

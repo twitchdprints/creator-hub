@@ -41,3 +41,7 @@ PYTHONPATH=. python3 tests/test_klipper_monitor.py
 node tests/test_klipper_ui.js
 
 node tests/test_mobile_navigation.js
+
+PYTHONPATH=. python3 tests/test_workstation_activity.py
+
+node tests/test_workstation_activity_ui.js
