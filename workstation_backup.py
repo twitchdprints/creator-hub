@@ -1,0 +1,270 @@
+"""UI-005: validate workstation backup telemetry; no I/O or job control."""
+from datetime import datetime, timezone
+import re
+
+STALE_SECONDS = 120
+RUN_STATES = ("running", "completed", "warning", "failed", "interrupted")
+FOLDER_STATES = ("queued", "running", "completed", "warning", "failed", "unknown")
+COUNTS = ("files_copied", "files_skipped", "files_failed", "bytes_copied")
+
+
+def require(condition):
+    if not condition:
+        raise ValueError("Invalid workstation backup telemetry")
+
+
+def timestamp(value, optional=False):
+    if value is None and optional:
+        return None
+    require(isinstance(value, str) and re.fullmatch(
+        r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", value))
+    return datetime.strptime(
+        value, "%Y-%m-%dT%H:%M:%SZ"
+    ).replace(tzinfo=timezone.utc)
+
+
+def count(value, maximum=2**53-1):
+    require(value is None or (
+        type(value) is int and 0 <= value <= maximum
+    ))
+    return value
+
+
+def validate_telemetry(data, device_id, folder_names, now=None):
+    now = now or datetime.now(timezone.utc)
+    require(isinstance(data, dict))
+    require(type(data.get("schema_version")) is int
+            and data["schema_version"] == 1)
+    require(data.get("device_id") == device_id)
+
+    run_id = data.get("run_id")
+    require(isinstance(run_id, str)
+            and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", run_id))
+
+    mode, status = data.get("mode"), data.get("status")
+    require(mode in ("live", "simulation")
+            and status in RUN_STATES)
+
+    started = timestamp(data.get("started_at"))
+    heartbeat = timestamp(data.get("heartbeat_at"))
+    finished = timestamp(data.get("finished_at"), optional=True)
+    last_success = timestamp(data.get("last_success_at"), optional=True)
+    timestamp(data.get("next_scheduled_at"), optional=True)
+
+    age = (now - heartbeat).total_seconds()
+
+    require(started <= heartbeat and age >= -60)
+    require((finished is None) == (status == "running"))
+
+    if finished is not None:
+        require(started <= finished <= heartbeat)
+
+    if mode == "live" and status == "completed":
+        require(last_success == finished)
+    elif last_success is not None:
+        require(last_success <= started)
+
+    rows = data.get("folders")
+    require(isinstance(rows, list)
+            and len(rows) == len(folder_names))
+
+    folders = []
+
+    for name, row in zip(folder_names, rows):
+        require(isinstance(row, dict)
+                and row.get("name") == name)
+
+        state = row.get("status")
+        require(state in FOLDER_STATES)
+
+        code = count(row.get("exit_code"), 255)
+        counts = {key: count(row.get(key)) for key in COUNTS}
+
+        if state in ("queued", "running", "unknown"):
+            require(code is None
+                    and all(v is None for v in counts.values()))
+
+        if code is not None:
+            if code >= 8:
+                require(state == "failed")
+            elif code >= 4:
+                require(state in ("warning", "failed"))
+
+        if counts["files_failed"]:
+            require(state == "failed")
+
+        if mode == "simulation":
+            counts = dict.fromkeys(COUNTS)
+
+        folders.append({
+            "name": name,
+            "status": state,
+            "exit_code": code,
+            **counts,
+        })
+
+    active = [
+        f["name"] for f in folders
+        if f["status"] == "running"
+    ]
+
+    require(len(active) <= 1)
+
+    current = data.get("current_folder")
+    require(current == (active[0] if active else None))
+
+    if status != "running":
+        require(not active)
+
+    if status == "completed":
+        require(all(f["status"] == "completed" for f in folders))
+
+    if status == "warning":
+        require(all(f["status"] in ("completed", "warning")
+                    for f in folders))
+        require(any(f["status"] == "warning" for f in folders))
+
+    stale = status == "running" and age >= STALE_SECONDS
+
+    return {
+        "schema_version": 1,
+        "device_id": device_id,
+        "run_id": run_id,
+        "mode": mode,
+        "status": "unavailable" if stale else status,
+        "reported_status": status,
+        "stale": stale,
+        "started_at": data["started_at"],
+        "heartbeat_at": data["heartbeat_at"],
+        "finished_at": data.get("finished_at"),
+        "last_success_at": data.get("last_success_at"),
+        "next_scheduled_at": data.get("next_scheduled_at"),
+        "current_folder": current,
+        "folders": folders,
+        "bytes_reported": (
+            sum(f["bytes_copied"] for f in folders
+                if f["bytes_copied"] is not None)
+            if any(f["bytes_copied"] is not None
+                   for f in folders)
+            else None
+        ),
+        "folders_total": len(folders),
+        "folders_completed": sum(
+            f["status"] in ("completed", "warning")
+            for f in folders
+        ),
+    }
+
+
+# UI-005: read-only telemetry collector.
+import json
+import os
+import stat
+from pathlib import Path
+from datetime import timedelta
+
+DEVICE_ID = "lenovo-legion-7i"
+
+FOLDERS = (
+    "Pictures",
+    "Videos",
+    "3D-Printing",
+    "HueForge",
+    "Twitchdprints",
+)
+
+STATUS_PATH = Path(
+    "/srv/nas/share/.unbound-status/lenovo-legion-7i.json"
+)
+
+MAX_STATUS_BYTES = 65536
+
+
+class WorkstationBackupMonitor:
+    def __init__(self, enabled=False, simulate=False,
+                 path=STATUS_PATH):
+        self.enabled = enabled
+        self.simulate = simulate
+        self.path = Path(path)
+
+    def unavailable(self):
+        return {
+            "schema_version": 1,
+            "device_id": DEVICE_ID,
+            "status": "unavailable",
+            "simulated": self.simulate,
+            "stale": False,
+            "mode": None,
+            "current_folder": None,
+            "last_success_at": None,
+            "next_scheduled_at": None,
+            "heartbeat_at": None,
+            "folders": [],
+            "bytes_reported": None,
+            "folders_total": len(FOLDERS),
+            "folders_completed": None,
+        }
+
+    def fixture(self, now):
+        def stamp(value):
+            return value.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+        return {
+            "schema_version": 1,
+            "device_id": DEVICE_ID,
+            "run_id": "sandbox-example",
+            "mode": "live",
+            "status": "running",
+            "started_at": stamp(now - timedelta(minutes=5)),
+            "heartbeat_at": stamp(now),
+            "last_success_at": stamp(now - timedelta(days=1)),
+            "current_folder": "Videos",
+            "folders": [
+                {
+                    "name": name,
+                    "status": state,
+                    **({"exit_code": 1,
+                        "files_copied": 307,
+                        "bytes_copied": 1833951035,
+                        "files_failed": 0}
+                       if index == 0 else {}),
+                }
+                for index, (name, state) in enumerate(zip(
+                    FOLDERS,
+                    ("completed", "running", "queued",
+                     "queued", "queued")
+                ))
+            ],
+        }
+
+    def status(self):
+        now = datetime.now(timezone.utc)
+
+        if not self.enabled and not self.simulate:
+            return self.unavailable()
+
+        try:
+            if self.simulate:
+                data = self.fixture(now)
+            else:
+                flags = os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW
+                with os.fdopen(
+                    os.open(self.path, flags), "rb"
+                ) as stream:
+                    require(stat.S_ISREG(
+                        os.fstat(stream.fileno()).st_mode
+                    ))
+                    raw = stream.read(MAX_STATUS_BYTES + 1)
+
+                require(len(raw) <= MAX_STATUS_BYTES)
+                data = json.loads(raw.decode("utf-8-sig"))
+
+            result = validate_telemetry(
+                data, DEVICE_ID, FOLDERS, now
+            )
+            result["simulated"] = self.simulate
+            return result
+
+        except (OSError, ValueError, OverflowError,
+                RecursionError):
+            return self.unavailable()

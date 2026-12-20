@@ -598,6 +598,304 @@ $('#import-file').addEventListener('change',async e=>{const f=e.target.files[0];
 window.addEventListener('hashchange',()=>{render();window.scrollTo(0,0);});load();
 
 
+
+/* Unbound — UI-005 workstation backup monitor */
+function mountWorkstationBackupMonitor(parent) {
+    const panel = document.createElement('section');
+    panel.className = 'workstation-backup';
+
+    panel.innerHTML = `
+        <div class="panel-head">
+            <div>
+                <h2>Lenovo Legion 7i → NAS</h2>
+                <small class="muted" data-ws="mode">
+                    Read-only backup monitoring
+                </small>
+            </div>
+            <span class="status nas-backup-status"
+                  data-ws="status" role="status">
+                Connecting
+            </span>
+        </div>
+
+        <p class="muted" data-ws="message">
+            Retrieving workstation status...
+        </p>
+
+        <div class="workstation-transfer"
+             data-ws="transferArea" hidden>
+            <small class="muted">Reported data copied</small>
+            <strong data-ws="bytes">--</strong>
+            <small class="muted">
+                Updated as folder summaries become available.
+            </small>
+        </div>
+
+        <div data-ws="progressArea" hidden>
+            <progress class="nas-backup-progress"
+                      data-ws="progress"
+                      max="5" value="0"
+                      aria-label="Backup folders completed">
+            </progress>
+            <p class="muted small-text"
+               data-ws="progressText"></p>
+        </div>
+
+        <div class="nas-backup-details">
+            <div>
+                <span>Last successful live backup</span>
+                <strong data-ws="last">Not available</strong>
+            </div>
+            <div>
+                <span>Next scheduled backup</span>
+                <strong data-ws="next">Not available</strong>
+            </div>
+        </div>
+
+        <details class="workstation-folder-details"
+                 data-ws="details" hidden>
+            <summary>Folder details</summary>
+            <div data-ws="folders"></div>
+        </details>
+
+        <p class="muted small-text" data-ws="heartbeat"></p>
+    `;
+
+    parent.prepend(panel);
+
+    const el = key =>
+        panel.querySelector('[data-ws="' + key + '"]');
+
+    const put = (key, value) => {
+        el(key).textContent = value;
+    };
+
+    const labels = {
+        running: 'Running',
+        completed: 'Completed',
+        warning: 'Warning',
+        failed: 'Failed',
+        interrupted: 'Interrupted',
+        queued: 'Queued',
+        unknown: 'Unknown',
+        unavailable: 'Unavailable'
+    };
+
+    const label = state =>
+        Object.prototype.hasOwnProperty.call(labels, state)
+            ? labels[state] : 'Unavailable';
+
+    function formatDate(value) {
+        if (!value) return 'Not available';
+        const date = new Date(value);
+        return Number.isFinite(date.getTime())
+            ? date.toLocaleString()
+            : 'Not available';
+    }
+
+    function unavailable(message) {
+        put('mode', 'Read-only backup monitoring');
+        put('status', 'Unavailable');
+        el('status').dataset.state = 'unavailable';
+        put('message', message);
+        put('last', 'Not available');
+        put('next', 'Not available');
+        put('heartbeat', '');
+        el('transferArea').hidden = true;
+        el('progressArea').hidden = true;
+        el('details').hidden = true;
+        el('folders').textContent = '';
+    }
+
+    function display(x) {
+        if (!x || typeof x !== 'object') {
+            unavailable('Invalid workstation status.');
+            return;
+        }
+
+        const simulation = x.simulated === true ||
+                           x.mode === 'simulation';
+
+        put('mode', x.simulated
+            ? 'Sandbox simulation — example data'
+            : x.mode === 'simulation'
+                ? 'Dry run — no files transferred'
+                : 'Workstation backup');
+
+        put('status', label(x.status));
+        el('status').dataset.state =
+            simulation ? 'unavailable' : x.status;
+
+        const messages = {
+            running: x.current_folder
+                ? 'Processing: ' + x.current_folder
+                : 'Backup in progress.',
+            completed: 'All configured folders completed.',
+            warning: 'Backup completed with warnings.',
+            failed: 'Backup failed. Review the workstation log.',
+            interrupted: 'Backup stopped before completion.',
+            unavailable: x.stale
+                ? 'Status is stale. Current activity is unknown.'
+                : 'Workstation telemetry is not available.'
+        };
+
+        const message = messages[x.status] ||
+                        messages.unavailable;
+
+        put('message', simulation
+            ? 'Simulation: ' + message
+            : message);
+
+        put('last', formatDate(x.last_success_at));
+        put('next', formatDate(x.next_scheduled_at));
+
+        put('heartbeat', x.heartbeat_at
+            ? 'Last report: ' + formatDate(x.heartbeat_at)
+            : '');
+
+        const bytes = x.bytes_reported;
+
+        const hasBytes =
+            Number.isSafeInteger(bytes) && bytes >= 0 &&
+            x.mode !== 'simulation' &&
+            x.status !== 'unavailable';
+
+        el('transferArea').hidden = !hasBytes;
+
+        if (hasBytes) {
+            const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
+
+            let size = bytes;
+            let unit = 0;
+
+            while (size >= 1024 && unit < units.length - 1) {
+                size /= 1024;
+                unit++;
+            }
+
+            put('bytes',
+                (x.simulated ? 'Example: ' : '≈ ') +
+                size.toFixed(unit ? 2 : 0) +
+                ' ' + units[unit]);
+        }
+
+        const validProgress =
+            x.status !== 'unavailable' &&
+            Number.isInteger(x.folders_total) &&
+            x.folders_total > 0 &&
+            Number.isInteger(x.folders_completed) &&
+            x.folders_completed >= 0 &&
+            x.folders_completed <= x.folders_total;
+
+        el('progressArea').hidden = !validProgress;
+
+        if (validProgress) {
+            el('progress').max = x.folders_total;
+            el('progress').value = x.folders_completed;
+
+            put('progressText',
+                x.folders_completed + ' of ' +
+                x.folders_total +
+                ' folders completed (including warnings)');
+        }
+
+        const folders = Array.isArray(x.folders)
+            ? x.folders : [];
+
+        el('details').hidden =
+            !folders.length || x.status === 'unavailable';
+
+        const list = el('folders');
+        list.textContent = '';
+
+        for (const folder of folders) {
+            const row = document.createElement('div');
+            row.className = 'workstation-folder-row';
+
+            const name = document.createElement('span');
+            name.textContent = folder.name;
+
+            const result = document.createElement('strong');
+            result.textContent = label(folder.status);
+
+            if (!simulation &&
+                Number.isInteger(folder.files_copied)) {
+                result.textContent += ' · ' +
+                    folder.files_copied.toLocaleString() +
+                    ' copied';
+            }
+
+            if (!simulation &&
+                Number.isInteger(folder.files_failed)) {
+                result.textContent += ' · ' +
+                    folder.files_failed.toLocaleString() +
+                    ' failed';
+            }
+
+            row.append(name, result);
+            list.append(row);
+        }
+    }
+
+    let stopped = false;
+    let timer;
+    let controller;
+
+    async function refresh() {
+        if (stopped || !panel.isConnected) return;
+
+        if (document.hidden) {
+            timer = setTimeout(refresh, 30000);
+            return;
+        }
+
+        controller = new AbortController();
+
+        const timeout = setTimeout(
+            () => controller.abort(), 8000
+        );
+
+        try {
+            const response = await fetch(
+                '/api/workstation-backup/status',
+                {
+                    cache: 'no-store',
+                    credentials: 'same-origin',
+                    signal: controller.signal
+                }
+            );
+
+            if (!response.ok) throw Error('Unavailable');
+
+            const data = await response.json();
+
+            if (!stopped && panel.isConnected) {
+                display(data);
+            }
+        } catch (error) {
+            if (!stopped && panel.isConnected) {
+                unavailable('Unable to retrieve workstation status.');
+            }
+        } finally {
+            clearTimeout(timeout);
+
+            if (!stopped && panel.isConnected) {
+                timer = setTimeout(refresh, 30000);
+            }
+        }
+    }
+
+    refresh();
+
+    return () => {
+        stopped = true;
+        clearTimeout(timer);
+        if (controller) controller.abort();
+        panel.remove();
+    };
+}
+
+
 /* Unbound — NAS cloud backup monitor */
 function mountNasBackupMonitor(show) {
     if (mountNasBackupMonitor.cleanup) {
@@ -707,7 +1005,11 @@ function mountNasBackupMonitor(show) {
     let timer;
     let controller;
 
+    const stopWorkstation =
+        mountWorkstationBackupMonitor(panel);
+
     mountNasBackupMonitor.cleanup = () => {
+        stopWorkstation();
         stopped = true;
         clearTimeout(timer);
         if (controller) controller.abort();

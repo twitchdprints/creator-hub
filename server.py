@@ -8,6 +8,7 @@ from modules import FIELDS, extend, valid_extra, set_password, password_exists, 
 import json
 from hub21 import YoutubeWorker
 from nas_backup import NasBackupMonitor
+from workstation_backup import WorkstationBackupMonitor
 from agent30 import Agent, AgentError
 import os
 import socket
@@ -82,6 +83,7 @@ class Handler(SimpleHTTPRequestHandler):
     config = {}
     backup = None
     nas_backup = NasBackupMonitor()
+    workstation_backup = WorkstationBackupMonitor()
     youtube = None
     agent = None
     def __init__(self, *args, **kwargs):
@@ -218,6 +220,7 @@ class Handler(SimpleHTTPRequestHandler):
         if p=='/api/youtube/status': return self.json_response(200,self.youtube.status())
         if p=='/api/backup/status': return self.json_response(200,self.backup.status())
         if p=='/api/nas-backup/status': return self.json_response(200,self.nas_backup.status())
+        if p=='/api/workstation-backup/status': return self.json_response(200,self.workstation_backup.status())
         if p=='/api/youtube':
             try: return self.json_response(200,youtube_snapshot(self.config))
             except ValueError as e: return self.json_response(400,{'error':str(e)})
@@ -279,6 +282,10 @@ def main():
     Handler.config=read_config(Handler.db_path); Handler.secure_cookie=args.secure_cookie
     Handler.backup=BackupWorker(Handler.db_path,Handler.config)
     Handler.nas_backup=NasBackupMonitor(
+        enabled=socket.gethostname().split('.')[0]=='twitchd-nas',
+        simulate=args.simulate_ai,
+    )
+    Handler.workstation_backup=WorkstationBackupMonitor(
         enabled=socket.gethostname().split('.')[0]=='twitchd-nas',
         simulate=args.simulate_ai,
     )

@@ -43,9 +43,42 @@ with tempfile.TemporaryDirectory() as td:
                 except urllib.error.HTTPError as e:
                     assert e.code == 404
             print('PASS theme HTTP GET/HEAD, MIME types and private path restrictions')
+            assert req('/api/workstation-backup/status')[0]==401
             assert req('/api/ai/status')[0]==401
             assert req('/api/ai/ask',{'question':'hello'})[0]==401
             assert req('/api/login',{'password':'test-password-123'})[0]==200
+
+            # UI-005: authenticated, read-only workstation monitoring.
+            code, result = req('/api/workstation-backup/status')
+            assert code == 200
+            assert result['status'] == 'unavailable'
+
+            with patch.object(
+                H, 'workstation_backup',
+                server.WorkstationBackupMonitor(simulate=True)
+            ):
+                code, result = req('/api/workstation-backup/status')
+                assert code == 200
+                assert result['simulated'] is True
+                assert result['status'] == 'running'
+                assert result['folders_completed'] == 1
+                assert result['folders_total'] == 5
+
+                for method in ('POST', 'PUT'):
+                    try:
+                        op.open(urllib.request.Request(
+                            base+'/api/workstation-backup/status',
+                            data=b'{}',
+                            headers={'Content-Type':'application/json'},
+                            method=method
+                        ), timeout=10)
+                        raise AssertionError('Unexpected write access')
+                    except urllib.error.HTTPError as e:
+                        assert e.code == 404
+                        e.close()
+
+            print('PASS UI-005 authentication and read-only API')
+
             assert req('/api/ai/ask',{'question':'hello','consent':False})[0]==400
             def mock(req,timeout):
                 data=json.loads(req.data); assert data['store'] is False

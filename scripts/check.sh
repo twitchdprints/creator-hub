@@ -29,3 +29,9 @@ node tests/test_equipment_investment.js
 node tests/test_overview_navigation.js
 
 node tests/test_overview_refresh.js
+
+PYTHONPATH=. python3 tests/test_workstation_backup.py
+
+PYTHONPATH=. python3 tests/test_workstation_collector.py
+
+node tests/test_workstation_backup_ui.js
