@@ -861,3 +861,74 @@ a.cal-project-link:focus-visible{
     background: #805b25;
     color: #fff;
 }
+
+/* UI-004A — Compact Overview layout */
+
+.nas-backup-panel {
+    display: grid;
+    grid-template-columns:
+        repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+    align-items: start;
+    gap: 16px;
+    margin-top: 12px;
+    margin-bottom: 0;
+}
+
+.nas-backup-panel > section {
+    min-width: 0;
+}
+
+.nas-backup-panel .workstation-backup {
+    border: 0;
+    padding: 0;
+    margin: 0;
+}
+
+.overview-cloud-backup .panel-head {
+    flex-wrap: wrap;
+}
+
+#content:has(> .nas-backup-panel) .panel-head {
+    margin-bottom: 10px;
+}
+
+@media (min-width: 900px) {
+    #content:has(> .nas-backup-panel) {
+        padding: 16px;
+    }
+
+    #content:has(> .nas-backup-panel) .metrics {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 8px;
+        margin-bottom: 12px;
+    }
+
+    #content:has(> .nas-backup-panel) .metric {
+        padding: 12px;
+    }
+
+    #content:has(> .nas-backup-panel) .split {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+        margin-bottom: 12px;
+    }
+
+    #content:has(> .nas-backup-panel) .panel {
+        padding: 12px;
+    }
+
+    #content:has(> .nas-backup-panel) .page-head {
+        margin-bottom: 12px;
+    }
+}
+
+@media (max-width: 760px) {
+    .nas-backup-panel {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .nas-backup-panel .workstation-backup {
+        border-bottom: 1px solid var(--line);
+        padding-bottom: 16px;
+    }
+}

@@ -974,10 +974,17 @@ function mountNasBackupMonitor(show) {
         </p>
     `;
 
-    const metrics = content.querySelector('.metrics');
+    // UI-004A: backup monitoring follows creator workflows.
+    content.append(panel);
 
-    if (metrics) metrics.after(panel);
-    else content.prepend(panel);
+    const cloudPanel = document.createElement('section');
+    cloudPanel.className = 'overview-cloud-backup';
+
+    while (panel.firstChild) {
+        cloudPanel.appendChild(panel.firstChild);
+    }
+
+    panel.appendChild(cloudPanel);
 
     const el = key =>
         panel.querySelector('[data-nas="' + key + '"]');
