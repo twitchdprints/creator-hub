@@ -1353,3 +1353,74 @@ a.cal-project-link:focus-visible{
         grid-template-columns: 1fr;
     }
 }
+
+
+/* UI-007 — Mobile navigation */
+
+.mobile-nav-shell {
+    display: contents;
+}
+
+.mobile-nav-arrow {
+    display: none;
+}
+
+@media (max-width: 760px) {
+    .mobile-nav-shell {
+        display: grid;
+        grid-template-columns: 44px minmax(0, 1fr) 44px;
+        align-items: center;
+        gap: 2px;
+        min-width: 0;
+    }
+
+    .mobile-nav-shell:not(:has(.nav-item)) {
+        display: none;
+    }
+
+    .mobile-nav-shell > #nav {
+        min-width: 0;
+        overflow-x: auto;
+        overscroll-behavior-x: contain;
+    }
+
+    .mobile-nav-arrow {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 44px;
+        height: 44px;
+        padding: 0;
+        border: 1px solid var(--line);
+        border-radius: 50%;
+        background: var(--panel2);
+        color: var(--accent);
+        flex: none;
+    }
+
+    .mobile-nav-arrow svg {
+        width: 20px;
+        height: 20px;
+        pointer-events: none;
+    }
+
+    .mobile-nav-arrow:disabled {
+        visibility: hidden;
+        pointer-events: none;
+    }
+
+    .mobile-nav-arrow:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: -3px;
+    }
+
+    .mobile-nav-arrow:not(:disabled):active {
+        background: var(--darkpurple);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .mobile-nav-shell > #nav {
+        scroll-behavior: auto;
+    }
+}
