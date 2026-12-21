@@ -487,7 +487,157 @@ return summary+(a.length?`<div class="card-grid">${a.map(x=>`<article class="equ
 function equipment(){return head('GEAR LIBRARY','Equipment inventory','Keep track of your gear, condition and notes.',btn('+ Add gear','new-equipment'))+gearInvestmentPanel()+`<div class="toolbar">${btn('Manage categories','21-categories','ghost')} ${btn('Bulk import','21-import','ghost','equipment')}</div><div class="toolbar"><input class="search" id="equipment-search" aria-label="Search equipment" placeholder="Search equipment…" value="${esc(equipSearch)}"><select id="equipment-filter" aria-label="Filter equipment category">${options(['All',...equipmentCategories()],equipFilter)}</select></div><div id="equipment-results">${equipmentCards()}</div>`;}
 function calendar(){const y=month.getFullYear(),m=month.getMonth(),first=new Date(y,m,1),start=new Date(y,m,1-first.getDay()),all=entries().filter(e=>ai34Filter==='All'||ai34Category(e)===ai34Filter),days=Array.from({length:42},(_,i)=>new Date(start.getFullYear(),start.getMonth(),start.getDate()+i));const monthEvents=all.filter(e=>e.date.startsWith(`${y}-${String(m+1).padStart(2,'0')}`));return head('SCHEDULING','Content calendar','See publish dates, filming sessions and production milestones.')+`<section class="panel calendar-panel"><div class="panel-head"><div class="calendar-controls"><button class="icon-btn" data-action="prev-month" aria-label="Previous month">‹</button><h2>${first.toLocaleDateString(undefined,{month:'long',year:'numeric'})}</h2><button class="icon-btn" data-action="next-month" aria-label="Next month">›</button></div>${btn('Today','today-month','ghost small')}</div>${ai34CalendarTools()}<div class="calendar-grid">${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(d=>`<div class="weekday">${d}</div>`).join('')}${days.map(d=>{const key=dateKey(d);return `<div class="day ${d.getMonth()!==m?'other':''} ${key===today()?'today':''}"><button class="daynum" data-action="new-event" data-id="${key}" aria-label="Add event on ${key}">${d.getDate()}</button>${all.filter(e=>e.date===key).map(e=>`<button class="event-chip ${e.project?'':'custom'} ${ai34Color(e)}" title="${esc(e.title)}" data-action="${e.project?'open-project':e.session?'v2-edit':'edit-event'}" data-id="${esc(e.session?'sessions:'+e.id:e.id)}">${esc(e.title)}</button>`).join('')}</div>`;}).join('')}</div></section><section class="panel agenda"><div class="panel-head"><h2>Monthly agenda</h2><span class="muted small-text">${monthEvents.length} scheduled</span></div>${monthEvents.length?monthEvents.map(eventRow).join(''):empty('calendar','No scheduled content','Click a day to add an event or assign a publish date to a project.')}</section>`;}
 function settings(){return head('WORKSPACE','Settings & backups','Your data stays on the computer hosting Unbound.')+`<div class="notice">Password login is enabled; HTTP is not encrypted. Use a trusted private network only. Never expose port 8787 directly to the internet.</div><div class="settings-grid">${UnboundTheme.settingsPanel()}${overviewRefresh.settingsPanel()}<section class="panel"><div class="panel-head"><h2>Export workspace</h2></div><p>Download a JSON backup of all workspace modules (excluding credentials).</p>${btn('Download backup','export')}</section><section class="panel"><div class="panel-head"><h2>Restore workspace</h2></div><p>Import a previously exported backup. V2.1 backups replace all workspace records; older backups replace only the modules they contain. Export first.</p>${btn('Import backup','import','ghost')}</section><section class="panel"><div class="panel-head"><h2>Sample workspace</h2></div><p>Add example projects and gear inspired by TwitchdPrints. Existing records are preserved.</p>${btn('Add sample data','sample','ghost')}</section><section class="panel"><div class="panel-head"><h2>Local storage</h2></div><p>Data is saved in the server’s SQLite database and shared across browsers connected to this server. Use Refresh to see changes made on another device.</p><p>Projects: ${state.projects.length} · Equipment: ${state.equipment.length} · Events: ${state.events.length}</p></section>${backupPanel()}${brandingPanel()}</div>`;}
-function render(){if(!loaded)return;renderLogo();const r=route(),tab=r.startsWith('project/')?'projects':r;aiProjectRestore(r);$('#nav').innerHTML=nav.map(([k,t])=>`<a href="#${k}" class="nav-item ${tab===k?'active':''}" ${tab===k?'aria-current="page"':''}>${icon(k)}<span>${t}</span></a>`).join('');$('#crumb').textContent=nav.find(n=>n[0]===tab)?.[1]||'Overview';$('#content').innerHTML=r.startsWith('project/')?detail(r.slice(8))+aiProjectPanel(r.slice(8)):(specs[r]?modulePage(r):({dashboard,projects,calendar,equipment,settings,ai:aiPage}[r]||dashboard)());if(r==='settings')backupStatus();if(r==='analytics')status21();if(aiProjectView())aiStatus();mountNasBackupMonitor(r==='dashboard');overviewRefresh.rendered();}
+
+/* UI-007 — Mobile navigation */
+
+function syncMobileNavigation(navElement, tab, previousScroll) {
+    if (!navElement || !navElement.ownerDocument ||
+        !navElement.parentNode ||
+        typeof window.matchMedia !== 'function') return;
+
+    if (!navElement._unboundMobileNav) {
+        const doc = navElement.ownerDocument;
+        const mobile = window.matchMedia('(max-width: 760px)');
+        const reducedMotion = window.matchMedia(
+            '(prefers-reduced-motion: reduce)'
+        );
+
+        const shell = doc.createElement('div');
+        shell.className = 'mobile-nav-shell';
+
+        function makeArrow(direction) {
+            const button = doc.createElement('button');
+            const label = direction < 0
+                ? 'Scroll navigation left'
+                : 'Scroll navigation right';
+
+            button.type = 'button';
+            button.className = 'mobile-nav-arrow';
+            button.setAttribute('aria-label', label);
+            button.setAttribute('aria-controls', 'nav');
+            button.title = label;
+            button.disabled = true;
+
+            const path = direction < 0
+                ? 'M15 18l-6-6 6-6'
+                : 'M9 18l6-6-6-6';
+
+            button.innerHTML =
+                `<svg viewBox="0 0 24 24" fill="none"
+                    stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true">
+                    <path d="${path}"/>
+                </svg>`;
+
+            button.addEventListener('click', () => {
+                if (!mobile.matches || button.disabled) return;
+
+                navElement.scrollBy({
+                    left: direction * Math.max(
+                        44, Math.floor(navElement.clientWidth * 0.8)
+                    ),
+                    behavior: reducedMotion.matches
+                        ? 'instant' : 'smooth'
+                });
+            });
+
+            return button;
+        }
+
+        const left = makeArrow(-1);
+        const right = makeArrow(1);
+
+        navElement.parentNode.insertBefore(shell, navElement);
+        shell.append(left, navElement, right);
+
+        let lastTab = null;
+        let lastWidth = navElement.clientWidth;
+        let wasMobile = mobile.matches;
+
+        function updateArrows() {
+            const maximum = Math.max(
+                0, navElement.scrollWidth - navElement.clientWidth
+            );
+
+            left.disabled = !mobile.matches ||
+                navElement.scrollLeft <= 2;
+
+            right.disabled = !mobile.matches ||
+                navElement.scrollLeft >= maximum - 2;
+        }
+
+        function revealActive() {
+            if (!mobile.matches) return;
+
+            const active = navElement.querySelector(
+                '[aria-current="page"]'
+            );
+
+            if (!active) return;
+
+            const viewport = navElement.getBoundingClientRect();
+            const item = active.getBoundingClientRect();
+            const start = viewport.left + navElement.clientLeft;
+            const end = start + navElement.clientWidth;
+
+            if (item.left < start) {
+                navElement.scrollLeft += item.left - start;
+            } else if (item.right > end) {
+                navElement.scrollLeft += item.right - end;
+            }
+        }
+
+        function onResize() {
+            if (mobile.matches &&
+                (!wasMobile ||
+                 lastWidth !== navElement.clientWidth)) {
+                revealActive();
+            }
+
+            lastWidth = navElement.clientWidth;
+            wasMobile = mobile.matches;
+            updateArrows();
+        }
+
+        navElement.addEventListener(
+            'scroll', updateArrows, { passive: true }
+        );
+
+        window.addEventListener('resize', onResize);
+
+        if (typeof window.ResizeObserver === 'function') {
+            const observer = new window.ResizeObserver(onResize);
+            observer.observe(navElement);
+        }
+
+        navElement._unboundMobileNav = {
+            refresh(nextTab, scrollPosition) {
+                const changed = nextTab !== lastTab;
+
+                if (mobile.matches) {
+                    if (Number.isFinite(scrollPosition)) {
+                        navElement.scrollLeft = scrollPosition;
+                    }
+
+                    if (changed || !wasMobile) {
+                        revealActive();
+                    }
+                }
+
+                lastTab = nextTab;
+                lastWidth = navElement.clientWidth;
+                wasMobile = mobile.matches;
+                updateArrows();
+            }
+        };
+    }
+
+    navElement._unboundMobileNav.refresh(tab, previousScroll);
+}
+
+function render(){if(!loaded)return;renderLogo();const r=route(),tab=r.startsWith('project/')?'projects':r;aiProjectRestore(r);const navScroll=$('#nav').scrollLeft;$('#nav').innerHTML=nav.map(([k,t])=>`<a href="#${k}" class="nav-item ${tab===k?'active':''}" ${tab===k?'aria-current="page"':''}>${icon(k)}<span>${t}</span></a>`).join('');syncMobileNavigation($('#nav'),tab,navScroll);$('#crumb').textContent=nav.find(n=>n[0]===tab)?.[1]||'Overview';$('#content').innerHTML=r.startsWith('project/')?detail(r.slice(8))+aiProjectPanel(r.slice(8)):(specs[r]?modulePage(r):({dashboard,projects,calendar,equipment,settings,ai:aiPage}[r]||dashboard)());if(r==='settings')backupStatus();if(r==='analytics')status21();if(aiProjectView())aiStatus();mountNasBackupMonitor(r==='dashboard');overviewRefresh.rendered();}
 const field=(label,name,value='',kind='text',required=false)=>`<div class="form-field"><label for="f-${name}">${label}</label>${kind==='textarea'?`<textarea id="f-${name}" name="${name}" maxlength="10000" ${required?'required':''}>${esc(value)}</textarea>`:`<input id="f-${name}" name="${name}" type="${kind}" value="${esc(value)}" ${required?'required':''} ${kind==='text'?'maxlength="500"':''}>`}</div>`;
 const selectField=(label,name,arr,val)=>`<div class="form-field"><label for="f-${name}">${label}</label><select id="f-${name}" name="${name}">${options(arr,val)}</select></div>`;
 function openModal(title,fields,save,leadingActions=''){$('#modal').classList.remove('ai34-wide','ai34-film','unbound-shot-editor');
@@ -644,6 +794,24 @@ function mountWorkstationBackupMonitor(parent) {
         </div>
 
             <small class="muted" data-ws="transferNote" hidden>Updated as folder summaries become available.</small>
+            <small class="muted"
+                   data-ws="activityNote" hidden></small>
+        </div>
+
+        <div class="mini-metrics backup-metric-cubes">
+            <div title="Write throughput on the NAS share">
+                NAS write speed
+                <strong data-ws="speed">--</strong>
+            </div>
+            <div>Time remaining
+                <strong data-ws="eta">--</strong>
+            </div>
+            <div>Files transferred
+                <strong data-ws="files">--</strong>
+            </div>
+            <div>Current folder
+                <strong data-ws="folder">--</strong>
+            </div>
         </div>
 
         <div class="nas-backup-details">
@@ -706,11 +874,90 @@ function mountWorkstationBackupMonitor(parent) {
         put('last', 'Not available');
         put('next', 'Not available');
         put('heartbeat', '');
+        put('activityNote', '');
+        el('activityNote').hidden = true;
+        for (const key of ['speed', 'eta', 'files', 'folder']) {
+            put(key, '--');
+        }
         el('transferArea').hidden = true;
         el('transferNote').hidden = true;
         el('progressArea').hidden = true;
         el('details').hidden = true;
         el('folders').textContent = '';
+    }
+
+
+    function activityPresentation(x) {
+        const result = { speed: '--', note: '' };
+
+        if (x.status !== 'running' ||
+            x.mode !== 'live' || x.stale) {
+            return result;
+        }
+
+        const parts = [];
+        const activity = x.activity || {};
+        const speed = activity.share_write_mbps;
+
+        if (Number.isFinite(speed) &&
+            speed >= 0 && speed <= 100000) {
+            result.speed = speed.toFixed(1) + ' Mbps';
+        }
+
+        const started = Date.parse(x.started_at);
+        const heartbeat = Date.parse(x.heartbeat_at);
+
+        if (Number.isFinite(started) &&
+            Number.isFinite(heartbeat) &&
+            heartbeat >= started) {
+
+            const minutes = Math.floor(
+                (heartbeat - started) / 60000
+            );
+
+            const hours = Math.floor(minutes / 60);
+
+            parts.push(
+                'Elapsed at last report: ' +
+                hours + 'h ' + (minutes % 60) + 'm'
+            );
+        }
+
+        const logWrite = Date.parse(
+            activity.last_log_write_at
+        );
+
+        if (Number.isFinite(logWrite) &&
+            logWrite >= started &&
+            logWrite <= heartbeat) {
+            parts.push(
+                'Last log update: ' +
+                new Date(logWrite).toLocaleString()
+            );
+        }
+
+        result.note = parts.join(' · ');
+
+        if (x.simulated && result.note) {
+            result.note = 'Example: ' + result.note;
+        }
+
+        return result;
+    }
+
+
+    function taskMismatchWarning(x) {
+        if (x.task_state_mismatch !== true ||
+            x.status !== 'running' ||
+            x.mode !== 'live' ||
+            x.stale ||
+            !x.current_folder) {
+            return '';
+        }
+
+        return 'Robocopy is active, but the scheduled ' +
+               'backup task is no longer running. ' +
+               'Do not start another backup.';
     }
 
     function display(x) {
@@ -728,9 +975,14 @@ function mountWorkstationBackupMonitor(parent) {
                 ? 'Dry run — no files transferred'
                 : 'Workstation backup');
 
-        put('status', label(x.status));
+        const mismatch = taskMismatchWarning(x);
+
+        put('status', mismatch
+            ? 'Task mismatch' : label(x.status));
+
         el('status').dataset.state =
-            simulation ? 'unavailable' : x.status;
+            simulation ? 'unavailable'
+                : mismatch ? 'warning' : x.status;
 
         const messages = {
             running: x.current_folder
@@ -745,7 +997,8 @@ function mountWorkstationBackupMonitor(parent) {
                 : 'Workstation telemetry is not available.'
         };
 
-        const message = messages[x.status] ||
+        const message = mismatch ||
+                        messages[x.status] ||
                         messages.unavailable;
 
         put('message', simulation
@@ -758,6 +1011,18 @@ function mountWorkstationBackupMonitor(parent) {
         put('heartbeat', x.heartbeat_at
             ? 'Last report: ' + formatDate(x.heartbeat_at)
             : '');
+
+        const activity = activityPresentation(x);
+
+        put('speed', activity.speed);
+        put('activityNote', activity.note);
+
+        el('activityNote').hidden = !activity.note;
+        put('eta', '--');
+        put('files', '--');
+        put('folder',
+            x.status === 'running' && x.current_folder
+                ? x.current_folder : '--');
 
         const bytes = x.bytes_reported;
 
@@ -957,6 +1222,21 @@ function mountNasBackupMonitor(show) {
 
 
 
+        <div class="mini-metrics backup-metric-cubes">
+            <div>Transfer speed
+                <strong data-nas="speed">--</strong>
+            </div>
+            <div>Time remaining
+                <strong data-nas="eta">--</strong>
+            </div>
+            <div>Files transferred
+                <strong data-nas="files">--</strong>
+            </div>
+            <div>Current folder
+                <strong data-nas="folder">--</strong>
+            </div>
+        </div>
+
         <div class="nas-backup-details">
             <div>
                 <span>Last observed successful backup</span>
@@ -968,23 +1248,6 @@ function mountNasBackupMonitor(show) {
             </div>
         </div>
 
-            <details class="backup-transfer-details" data-nas="details" hidden>
-                <summary>Transfer details</summary>
-            <div class="mini-metrics">
-                <div>Transfer speed
-                    <strong data-nas="speed">--</strong>
-                </div>
-                <div>Time remaining
-                    <strong data-nas="eta">--</strong>
-                </div>
-                <div>Files transferred
-                    <strong data-nas="files">--</strong>
-                </div>
-                <div>Current folder
-                    <strong data-nas="folder">--</strong>
-                </div>
-            </div>
-            </details>
 
         <p class="muted small-text">
             <span data-nas="updated"></span>
@@ -1049,7 +1312,9 @@ function mountNasBackupMonitor(show) {
 
     function unavailable(message) {
         el('progressArea').hidden = true;
-        el('details').hidden = true;
+        for (const key of ['speed', 'eta', 'files', 'folder']) {
+            put(key, '--');
+        }
         el('status').dataset.state = 'unavailable';
         put('status', 'Unavailable');
         put('message', message);
@@ -1124,7 +1389,11 @@ function mountNasBackupMonitor(show) {
             const p = x.progress;
 
             el('progressArea').hidden = !p;
-            el('details').hidden = !p;
+            if (!p) {
+                for (const key of ['speed', 'eta', 'files', 'folder']) {
+                    put(key, '--');
+                }
+            }
 
             if (p) {
                 const percent = Math.min(

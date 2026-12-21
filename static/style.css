@@ -1268,7 +1268,7 @@ a.cal-project-link:focus-visible{
     @container overview-workspace (min-width: 800px) {
         .nas-backup-panel > .workstation-backup,
         .nas-backup-panel > .overview-cloud-backup {
-            grid-row: 1 / span 6;
+            grid-row: 1 / span 7;
             grid-template-rows: subgrid;
         }
 
@@ -1293,16 +1293,134 @@ a.cal-project-link:focus-visible{
             grid-row: 3;
         }
 
-        .nas-backup-panel > section > .nas-backup-details {
+        .nas-backup-panel > section > .backup-metric-cubes {
             grid-row: 4;
         }
 
-        .nas-backup-panel > section > details {
+        .nas-backup-panel > section > .nas-backup-details {
             grid-row: 5;
         }
 
-        .nas-backup-panel > section > p:last-child {
+        .nas-backup-panel > section > details {
             grid-row: 6;
         }
+
+        .nas-backup-panel > section > p:last-child {
+            grid-row: 7;
+        }
+    }
+}
+
+
+/* UI-004B.1 — Matching backup metric cubes */
+
+.nas-backup-panel .backup-metric-cubes {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    min-width: 0;
+    align-content: start;
+}
+
+.nas-backup-panel .backup-metric-cubes > div {
+    min-width: 0;
+    padding: 10px;
+    background: var(--panel2);
+    border-radius: 8px;
+    color: var(--muted);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}
+
+.nas-backup-panel .backup-metric-cubes strong {
+    display: block;
+    color: var(--accent);
+    font-size: 18px;
+    font-weight: 700;
+    line-height: 1.35;
+    margin-top: 4px;
+    overflow-wrap: anywhere;
+}
+
+@container overview-workspace (min-width: 1440px) {
+    .nas-backup-panel .backup-metric-cubes {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 340px) {
+    .nas-backup-panel .backup-metric-cubes {
+        grid-template-columns: 1fr;
+    }
+}
+
+
+/* UI-007 — Mobile navigation */
+
+.mobile-nav-shell {
+    display: contents;
+}
+
+.mobile-nav-arrow {
+    display: none;
+}
+
+@media (max-width: 760px) {
+    .mobile-nav-shell {
+        display: grid;
+        grid-template-columns: 44px minmax(0, 1fr) 44px;
+        align-items: center;
+        gap: 2px;
+        min-width: 0;
+    }
+
+    .mobile-nav-shell:not(:has(.nav-item)) {
+        display: none;
+    }
+
+    .mobile-nav-shell > #nav {
+        min-width: 0;
+        overflow-x: auto;
+        overscroll-behavior-x: contain;
+    }
+
+    .mobile-nav-arrow {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 44px;
+        height: 44px;
+        padding: 0;
+        border: 1px solid var(--line);
+        border-radius: 50%;
+        background: var(--panel2);
+        color: var(--accent);
+        flex: none;
+    }
+
+    .mobile-nav-arrow svg {
+        width: 20px;
+        height: 20px;
+        pointer-events: none;
+    }
+
+    .mobile-nav-arrow:disabled {
+        visibility: hidden;
+        pointer-events: none;
+    }
+
+    .mobile-nav-arrow:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: -3px;
+    }
+
+    .mobile-nav-arrow:not(:disabled):active {
+        background: var(--darkpurple);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .mobile-nav-shell > #nav {
+        scroll-behavior: auto;
     }
 }
