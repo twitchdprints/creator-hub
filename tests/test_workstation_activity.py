@@ -83,6 +83,65 @@ class ActivityTests(unittest.TestCase):
             "private_path", self.validate()["activity"]
         )
 
+
+    def test_task_state_mismatch(self):
+        self.data["task_state_mismatch"] = True
+        result = self.validate()
+        self.assertTrue(result["task_state_mismatch"])
+        self.assertEqual(result["status"], "running")
+        self.assertEqual(result["current_folder"], "Videos")
+
+    def test_legacy_task_state(self):
+        self.data.pop("task_state_mismatch", None)
+        self.assertFalse(
+            self.validate()["task_state_mismatch"]
+        )
+
+    def test_invalid_task_state(self):
+        for value in (False, None, 1, "true", [], {}):
+            with self.subTest(value=value):
+                self.data["task_state_mismatch"] = value
+                self.assertFalse(
+                    self.validate()["task_state_mismatch"]
+                )
+
+    def test_stale_task_state(self):
+        self.assertFalse(self.validate(
+            self.now + timedelta(seconds=121)
+        )["task_state_mismatch"])
+
+    def test_simulated_backup_mode(self):
+        self.data["mode"] = "simulation"
+        self.assertFalse(
+            self.validate()["task_state_mismatch"]
+        )
+
+    def test_terminal_task_state(self):
+        self.data["status"] = "interrupted"
+        self.data["finished_at"] = self.data["heartbeat_at"]
+        self.data["current_folder"] = None
+        self.data["folders"][1]["status"] = "unknown"
+        self.assertFalse(
+            self.validate()["task_state_mismatch"]
+        )
+
+    def test_no_active_folder(self):
+        self.data["current_folder"] = None
+        self.data["folders"][1]["status"] = "queued"
+        self.assertFalse(
+            self.validate()["task_state_mismatch"]
+        )
+
+    def test_unavailable_task_state(self):
+        self.assertFalse(
+            self.monitor.unavailable()["task_state_mismatch"]
+        )
+
+    def test_sandbox_mismatch_fixture(self):
+        result = self.monitor.status()
+        self.assertTrue(result["simulated"])
+        self.assertTrue(result["task_state_mismatch"])
+
     def test_sandbox_label(self):
         result = self.monitor.status()
         self.assertTrue(result["simulated"])

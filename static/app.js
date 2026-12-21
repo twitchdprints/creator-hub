@@ -945,6 +945,21 @@ function mountWorkstationBackupMonitor(parent) {
         return result;
     }
 
+
+    function taskMismatchWarning(x) {
+        if (x.task_state_mismatch !== true ||
+            x.status !== 'running' ||
+            x.mode !== 'live' ||
+            x.stale ||
+            !x.current_folder) {
+            return '';
+        }
+
+        return 'Robocopy is active, but the scheduled ' +
+               'backup task is no longer running. ' +
+               'Do not start another backup.';
+    }
+
     function display(x) {
         if (!x || typeof x !== 'object') {
             unavailable('Invalid workstation status.');
@@ -960,9 +975,14 @@ function mountWorkstationBackupMonitor(parent) {
                 ? 'Dry run — no files transferred'
                 : 'Workstation backup');
 
-        put('status', label(x.status));
+        const mismatch = taskMismatchWarning(x);
+
+        put('status', mismatch
+            ? 'Task mismatch' : label(x.status));
+
         el('status').dataset.state =
-            simulation ? 'unavailable' : x.status;
+            simulation ? 'unavailable'
+                : mismatch ? 'warning' : x.status;
 
         const messages = {
             running: x.current_folder
@@ -977,7 +997,8 @@ function mountWorkstationBackupMonitor(parent) {
                 : 'Workstation telemetry is not available.'
         };
 
-        const message = messages[x.status] ||
+        const message = mismatch ||
+                        messages[x.status] ||
                         messages.unavailable;
 
         put('message', simulation

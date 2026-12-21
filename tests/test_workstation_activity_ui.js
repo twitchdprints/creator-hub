@@ -85,4 +85,47 @@ result = present({ ...fixture, simulated: true });
 assert(result.note.startsWith('Example: '));
 
 console.log('PASS Sandbox simulation labeling');
+
+const mismatchWarning = context.taskMismatchWarning;
+
+const orphan = {
+    ...fixture,
+    current_folder: 'Videos',
+    task_state_mismatch: true
+};
+
+assert.match(
+    mismatchWarning(orphan),
+    /Do not start another backup/
+);
+
+console.log('PASS orphaned process warning');
+
+for (const overrides of [
+    { task_state_mismatch: false },
+    { task_state_mismatch: undefined },
+    { task_state_mismatch: 'true' },
+    { task_state_mismatch: 1 },
+    { stale: true },
+    { status: 'unavailable' },
+    { status: 'interrupted' },
+    { status: 'completed' },
+    { mode: 'simulation' },
+    { current_folder: null }
+]) {
+    assert.equal(
+        mismatchWarning({ ...orphan, ...overrides }),
+        ''
+    );
+}
+
+console.log('PASS invalid and stale warning suppression');
+
+assert.match(
+    mismatchWarning({ ...orphan, simulated: true }),
+    /Robocopy is active/
+);
+
+console.log('PASS Sandbox warning fixture');
+
 console.log('=== UI-005B ACTIVITY UI TESTS PASSED ===');

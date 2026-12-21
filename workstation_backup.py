@@ -181,6 +181,13 @@ def validate_telemetry(data, device_id, folder_names, now=None):
         "mode": mode,
         "status": "unavailable" if stale else status,
         "reported_status": status,
+        "task_state_mismatch": (
+            data.get("task_state_mismatch") is True
+            and mode == "live"
+            and status == "running"
+            and not stale
+            and len(active) == 1
+        ),
         "activity": (
             validate_activity(
                 data.get("activity"),
@@ -260,6 +267,7 @@ class WorkstationBackupMonitor:
             "folders": [],
             "bytes_reported": None,
             "activity": None,
+            "task_state_mismatch": False,
             "folders_total": len(FOLDERS),
             "folders_completed": None,
         }
@@ -272,6 +280,7 @@ class WorkstationBackupMonitor:
             "schema_version": 1,
             "device_id": DEVICE_ID,
             "run_id": "sandbox-example",
+            "task_state_mismatch": True,
             "activity": {
                 "share_write_mbps": 10.9,
                 "sampled_at": stamp(now),
