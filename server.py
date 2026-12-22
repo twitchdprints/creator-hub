@@ -6,6 +6,8 @@ import getpass, secrets, time, threading
 from http.cookies import SimpleCookie
 from modules import FIELDS, extend, valid_extra, set_password, password_exists, verify_password, read_config, BackupWorker, youtube_snapshot
 import json
+from datetime import datetime
+import re
 from hub21 import YoutubeWorker
 from nas_backup import NasBackupMonitor
 from workstation_backup import WorkstationBackupMonitor
@@ -21,6 +23,124 @@ from urllib.parse import urlsplit
 ROOT = Path(__file__).resolve().parent
 MAX_BODY = 20 * 1024 * 1024
 EMPTY = {"projects": [], "equipment": [], "events": []}
+
+
+def valid_project_archive(project):
+    archived = project.get('archived', False)
+    if type(archived) is not bool:
+        return False
+
+    if not archived:
+        return 'archivedAt' not in project
+
+    if project.get('status') != 'Published':
+        return False
+
+    stamp = project.get('archivedAt')
+    if not isinstance(stamp, str):
+        return False
+
+    if not re.fullmatch(
+        r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z",
+        stamp
+    ):
+        return False
+
+    try:
+        datetime.fromisoformat(stamp.replace('Z', '+00:00'))
+    except ValueError:
+        return False
+
+    return True
+
+
+def archive_transition_error(previous, proposed):
+    previous = extend(previous)
+    proposed = extend(proposed)
+    before = {p['id']: p for p in previous['projects']}
+    after = {p['id']: p for p in proposed['projects']}
+
+    def content(project):
+        return {
+            k: v for k, v in project.items()
+            if k not in ('archived', 'archivedAt')
+        }
+
+    for ident, old in before.items():
+        new = after.get(ident)
+        was_archived = old.get('archived', False)
+
+        if was_archived:
+            if new is None:
+                return 'Restore archived projects before deleting them.'
+
+            if new.get('archived', False):
+                if new != old:
+                    return 'Archived projects are read-only.'
+            elif content(old) != content(new):
+                return 'Restore the project before editing it.'
+
+        elif new is not None and new.get('archived', False):
+            if old['status'] != 'Published':
+                return 'Only published projects can be archived.'
+
+            if content(old) != content(new):
+                return 'Save project changes before archiving.'
+
+    # Preserve associated records during archiving,
+    # while archived, and during restoration.
+    protected = {
+        ident for ident, old in before.items()
+        if old.get('archived', False)
+        or after.get(ident, {}).get('archived', False)
+    }
+
+    for key, relation in (
+        ('ai_chats', 'projectId'),
+        ('events', 'projectId'),
+        ('sessions', 'project'),
+        ('experiments', 'project'),
+    ):
+        def linked(state):
+            return {
+                x['id']: x
+                for x in state.get(key, [])
+                if x.get(relation) in protected
+            }
+
+        if linked(previous) != linked(proposed):
+            return 'Restore archived projects before changing associated records.'
+
+    return None
+
+
+def archive_intent_error(previous, proposed, intent):
+    before = {p['id']: p for p in previous['projects']}
+    changes = []
+
+    for p in proposed['projects']:
+        old = before.get(p['id'])
+        if old is None:
+            continue
+
+        was = old.get('archived', False)
+        now = p.get('archived', False)
+
+        if was != now:
+            changes.append({
+                'projectId': p['id'],
+                'action': 'archive' if now else 'restore'
+            })
+
+    if not changes:
+        if intent is not None:
+            return 'No matching archive operation.'
+        return None
+
+    if len(changes) != 1 or intent != changes[0]:
+        return 'Use the explicit Archive or Restore project action.'
+
+    return None
 
 
 def valid_state(s):
@@ -43,6 +163,7 @@ def valid_state(s):
             if key == 'projects':
                 if not string_fields(x, ['title','type','status','date','description']): return False
                 if x['status'] not in ['Planning','Filming','Editing','Ready','Published']: return False
+                if not valid_project_archive(x): return False
                 for k in ['shots','checklist']:
                     if not isinstance(x.get(k), list): return False
                     for t in x[k]:
@@ -258,6 +379,28 @@ class Handler(SimpleHTTPRequestHandler):
         except (ValueError, UnicodeError):
             return self.json_response(400, {'error':'Invalid JSON.'})
         with _sqlite_closing(sqlite3.connect(self.db_path, timeout=10)) as db, db:
+            db.execute('BEGIN IMMEDIATE')
+            current_version, current_data = db.execute(
+                'SELECT version,data FROM workspace WHERE id=1'
+            ).fetchone()
+
+            if current_version != body['version']:
+                return self.json_response(409, {
+                    'error':'Another device changed the workspace. Refresh and try again.'
+                })
+
+            previous = extend(json.loads(current_data))
+            archive_error = archive_transition_error(
+                previous,
+                body['state']
+            ) or archive_intent_error(
+                previous,
+                body['state'],
+                body.get('archiveAction')
+            )
+            if archive_error:
+                return self.json_response(409, {'error':archive_error})
+
             cur = db.execute('UPDATE workspace SET version=version+1,data=? WHERE id=1 AND version=?', (json.dumps(extend(body['state']),ensure_ascii=False),body['version']))
             if cur.rowcount != 1:
                 return self.json_response(409, {'error':'Another device changed the workspace. Refresh and try again.'})

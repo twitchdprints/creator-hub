@@ -136,6 +136,11 @@ class Agent:
             raise AgentError('Conversation belongs to a different project.')
         if project_id and not any(p['id']==project_id for p in state.get('projects',[])):
             raise AgentError('Associated project no longer exists. Saved conversation is preserved.')
+        if project_id and any(
+            p['id'] == project_id and p.get('archived', False)
+            for p in state.get('projects', [])
+        ):
+            raise AgentError('Archived project conversations are read-only.')
         if project_id and body.get('experiment'):
             raise AgentError('Thumbnail experiments require a general conversation.')
         turns=json.loads(target['turns']) if target else []

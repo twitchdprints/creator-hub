@@ -1,7 +1,7 @@
 'use strict';
 const $=s=>document.querySelector(s), esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const statuses=['Planning','Filming','Editing','Ready','Published'], types=['YouTube video','YouTube Short','TikTok','Instagram Reel','Other'], cats=['Camera','Lens','Audio','Lighting','Support','Storage','3D printing','Computer','Other'], conditions=['Ready','Needs attention','In use','Retired'], eventTypes=['Filming','Editing','Publishing','Planning','Rest / Recovery','Other'];
-const icons={dashboard:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',projects:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/>',calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/>',equipment:'<path d="M4 7h4l2-3h4l2 3h4a2 2 0 0 1 2 2v10H2V9a2 2 0 0 1 2-2Z"/><circle cx="12" cy="13" r="3"/>',settings:'<circle cx="12" cy="12" r="3"/><path d="m10 2 4 0 1 3 3 1 3 3-1 3 1 3-3 3-3 1-1 3h-4l-1-3-3-1-3-3 1-3-1-3 3-3 3-1z"/>',check:'<path d="m5 12 4 4L19 6"/>',activity:'<path d="M3 12h4l3-7 4 14 3-7h4"/>'};
+const icons={archive:'<rect x="3" y="3" width="18" height="5" rx="1"/><path d="M5 8v13h14V8M10 12h4"/>',dashboard:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',projects:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/>',calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/>',equipment:'<path d="M4 7h4l2-3h4l2 3h4a2 2 0 0 1 2 2v10H2V9a2 2 0 0 1 2-2Z"/><circle cx="12" cy="13" r="3"/>',settings:'<circle cx="12" cy="12" r="3"/><path d="m10 2 4 0 1 3 3 1 3 3-1 3 1 3-3 3-3 1-1 3h-4l-1-3-3-1-3-3 1-3-1-3 3-3 3-1z"/>',check:'<path d="m5 12 4 4L19 6"/>',activity:'<path d="M3 12h4l3-7 4 14 3-7h4"/>'};
 const icon=n=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[n]||icons.projects}</svg>`;
 const nav=[['dashboard','Overview'],['projects','Projects'],['calendar','Calendar'],['equipment','Equipment'],['presets','Camera'],['experiments','A/B tests'],['analytics','Analytics'],['prints','3D printing'],['sessions','Filming plan'],['ai',"Creator's Assistant"],['settings','Settings']];
 let state={projects:[],equipment:[],events:[]},version=0,loaded=false,saving=false,filter='All',search='',equipFilter='All',equipSearch='',month=new Date(),modalSave=null,toastTimer;
@@ -14,7 +14,7 @@ const copy=x=>JSON.parse(JSON.stringify(x));
 function statusText(msg,cls=''){const e=$('#save-status');e.textContent=msg;e.className='save-status '+cls;}
 function toast(msg,error=false){if(error&&$('#modal')?.open){ai34ModalMessage(msg,true);}const e=$('#toast');e.textContent=msg;e.className='show'+(error?' error':'');clearTimeout(toastTimer);toastTimer=setTimeout(()=>e.className='',4500);}
 async function load(show=false){if(saving)return;overviewRefresh.manualStarted();statusText('Connecting…');try{const r=await fetch('/api/state',{cache:'no-store'});if(r.status===401){loginView();return;}if(!r.ok)throw Error('Could not connect to server.');document.body.classList.remove('signed-out');const x=await r.json();state=x.state;version=x.version;loaded=true;overviewRefresh.refreshed();statusText('● Saved locally','ok');render();if(show)toast('Workspace refreshed.');}catch(e){statusText('Offline','error');if(!loaded)$('#content').innerHTML=`<div class="notice">Could not connect to the Unbound server. Start the server, then click Refresh.</div>`;toast(e.message,true);}finally{overviewRefresh.manualFinished();}}
-async function update(mutator,message='Saved.') {if(!loaded||saving){toast('Please wait for the current save or reconnect.',true);return false;}let next=copy(state);mutator(next);saving=true;overviewRefresh.invalidate();statusText('Saving…');try{const r=await fetch('/api/state',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({version,state:next})});const x=await r.json();if(r.status===401){loginView();return false;}if(!r.ok)throw Error(x.error||'Save failed.');state=next;version=x.version;statusText('● Saved locally','ok');render();toast(message);return true;}catch(e){statusText('Not saved','error');toast(e.message,true);render();return false;}finally{saving=false;overviewRefresh.schedule();}}
+async function update(mutator,message='Saved.',archiveAction=null) {if(!loaded||saving){toast('Please wait for the current save or reconnect.',true);return false;}let next=copy(state);mutator(next);saving=true;overviewRefresh.invalidate();statusText('Saving…');try{const r=await fetch('/api/state',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({version,state:next,...(archiveAction?{archiveAction}:{})})});const x=await r.json();if(r.status===401){loginView();return false;}if(!r.ok)throw Error(x.error||'Save failed.');state=next;version=x.version;statusText('● Saved locally','ok');render();toast(message);return true;}catch(e){statusText('Not saved','error');toast(e.message,true);render();return false;}finally{saving=false;overviewRefresh.schedule();}}
 
 // UI-003: Browser-local, read-only Overview refresh.
 const overviewRefresh = (() => {
@@ -281,7 +281,10 @@ function overviewPreset(){
   const presets={
     '#projects/all':'All',
     '#projects/production':'In production',
-    '#projects/published':'Published'
+    '#projects/published':'Published',
+    '#projects/archived':'Archived',
+    '#projects/lifetime':'All (including archived)',
+    '#projects/published-history':'Published (including archived)'
   };
   if(presets[location.hash]){
     filter=presets[location.hash];
@@ -297,20 +300,30 @@ window.addEventListener('hashchange',overviewPreset);
 
 const route=()=>{
   const r=decodeURIComponent(location.hash.slice(1)||'dashboard');
-  if(['projects/all','projects/production','projects/published'].includes(r))
+  if(['projects/all','projects/production','projects/published','projects/archived','projects/lifetime','projects/published-history'].includes(r))
     return 'projects';
   if(r==='equipment/all')return 'equipment';
   return r;
 };
 function go(r){location.hash=r;}
 function head(k,title,desc,action=''){return `<div class="page-head"><div><div class="eyebrow">${esc(k)}</div><h1>${esc(title)}</h1><p>${esc(desc)}</p></div>${action}</div>`;}
-const btn=(text,action,cls='primary',id='')=>`<button class="btn ${cls}" data-action="${action}"${id?` data-id="${esc(id)}"`:''}>${esc(text)}</button>`;
+const btn=(text,action,cls='primary',id='',glyph='')=>`<button class="btn ${cls}" data-action="${action}"${id?` data-id="${esc(id)}"`:''}>${glyph?icon(glyph):''}${esc(text)}</button>`;
 const status=s=>`<span class="status ${statuses.includes(s)?s.toLowerCase():''}">${esc(s)}</span>`;
 const empty=(i,t,d,action='')=>`<div class="empty">${icon(i)}<strong>${esc(t)}</strong><p>${esc(d)}</p>${action}</div>`;
 const taskStats=p=>{const all=[...p.shots,...p.checklist];return {total:all.length,done:all.filter(t=>t.done).length};};
 function bar(pct){return `<div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><svg viewBox="0 0 100 7" preserveAspectRatio="none"><rect width="${pct}" height="7" rx="2"/></svg></div>`;}
 function progress(p){const {total,done}=taskStats(p);return `<div><div class="progress-row"><span class="muted">Production tasks</span><strong>${done}/${total}</strong></div>${bar(total?Math.round(done/total*100):0)}</div>`;}
 function entries(){return [...state.projects.filter(p=>p.date).map(p=>({id:p.id,title:p.title,date:p.date,type:'Publish • '+p.type,project:true,notes:''})),...state.events.map(e=>({...e,project:false})),...state.sessions.map(e=>({id:e.id,title:e.name,date:e.date,type:'Filming · '+e.start+' · '+e.minutes+' min',session:true,linkedProject:e.project,notes:e.notes}))].sort((a,b)=>a.date.localeCompare(b.date)||a.title.localeCompare(b.title));}
+function calendarEntryArchived(e){
+    const id=e.project===true
+        ?e.id
+        :e.linkedProject||e.projectId||'';
+
+    return projectIsArchived(
+        state.projects.find(p=>p.id===id)
+    );
+}
+
 function calendarProjectLabel(e){
   const id=e.project===true
     ?e.id
@@ -329,19 +342,295 @@ function calendarProjectLabel(e){
     esc(p.title)+' ↗</a>';
 }
 
-function eventRow(e){const d=dateObj(e.date);return `<div class="list-row ai34-agenda-row ${ai34Color(e)}"><div class="datebox"><strong>${Number.isFinite(d.getTime())?d.getDate():'–'}</strong><small>${Number.isFinite(d.getTime())?d.toLocaleDateString(undefined,{month:'short'}):''}</small></div><div class="grow cal-event-content">${calendarProjectLabel(e)}${e.project===true?'':'<strong>'+esc(e.title)+'</strong>'}<small><span class="ai34-agenda-category">${esc(e.project||e.session?e.type:ai34Category(e))}</span> · ${esc(pretty(e.date))}</small></div>${btn(e.project?'Open':'Edit',e.project?'open-project':e.session?'v2-edit':'edit-event','ghost small',e.session?'sessions:'+e.id:e.id)}${e.project||e.session?'':`<button class="icon-btn" data-action="delete-event" data-id="${esc(e.id)}" aria-label="Delete event">✕</button>`}</div>`;}
-function dashboard(){const p=state.projects,active=p.filter(x=>['Filming','Editing','Ready'].includes(x.status)),published=p.filter(x=>x.status==='Published'),due=entries().filter(e=>e.date>=today()&&(!e.project||p.find(x=>x.id===e.id)?.status!=='Published')).slice(0,5);const metric=(label,val,note,i,target)=>`<a class="metric overview-link" href="#${target}"><div class="metric-top">${label}<span class="metric-icon">${icon(i)}</span></div><div class="metric-value">${val}</div><div class="metric-note">${note}</div></a>`;
-return head('YOUR CREATIVE WORKSPACE','Creator overview','Plan, film, edit and publish — one project at a time.')+`<p class="muted small-text" id="overview-refresh-status"></p>`+dashboard21()+`<div class="metrics">${metric('Total projects',p.length,'All video projects','projects','projects/all')}${metric('In production',active.length,'Filming, editing or ready','activity','projects/production')}${metric('Published',published.length,'Completed videos','check','projects/published')}${metric('Equipment',state.equipment.length,'Items in your inventory','equipment','equipment/all')}</div><div class="overview-layout"><div class="overview-columns"><div class="overview-column overview-production"><section class="panel"><div class="panel-head"><h2>Production pipeline</h2><a class="text-link" href="#projects">All projects ↗</a></div><div class="pipeline">${statuses.map(s=>{const n=p.filter(x=>x.status===s).length;return `<div class="pipeline-row"><span>${s}</span>${bar(p.length?Math.round(n/p.length*100):0)}<span>${n}</span></div>`;}).join('')}</div></section></div><div class="overview-column overview-schedule"><section class="panel"><div class="panel-head"><h2>Upcoming schedule</h2><a class="text-link" href="#calendar">Calendar ↗</a></div>${due.length?due.map(eventRow).join(''):empty('calendar','Nothing scheduled','Add a publish date or calendar event.',btn('+ Add event','new-event','ghost small'))}</section></div><div class="overview-column overview-recent"><section class="panel"><div class="panel-head"><h2>Recent projects</h2><a class="text-link" href="#projects">View all ↗</a></div>${p.length?p.slice().reverse().slice(0,5).map(x=>`<div class="list-row"><div class="metric-icon">${icon('projects')}</div><div class="grow"><strong>${esc(x.title)}</strong><small>${esc(x.type)} · ${esc(pretty(x.date))}</small></div>${status(x.status)}${btn('Open','open-project','ghost small',x.id)}</div>`).join(''):empty('projects','Start your first project','Create a video project and organize the shots, checklist and publish date.',btn('+ New project','new-project','ghost small'))}</section></div><div class="overview-column overview-printers"></div></div></div>`;}
+function eventRow(e){
+    const archived=state.projects.some(p=>
+        p.archived===true&&p.id===(
+            e.project===true?e.id:e.linkedProject||e.projectId
+        )
+    );
+    const d=dateObj(e.date);return `<div class="list-row ai34-agenda-row ${ai34Color(e)}"><div class="datebox"><strong>${Number.isFinite(d.getTime())?d.getDate():'–'}</strong><small>${Number.isFinite(d.getTime())?d.toLocaleDateString(undefined,{month:'short'}):''}</small></div><div class="grow cal-event-content">${calendarProjectLabel(e)}${e.project===true?'':'<strong>'+esc(e.title)+'</strong>'}<small><span class="ai34-agenda-category">${esc(e.project||e.session?e.type:ai34Category(e))}</span> · ${esc(pretty(e.date))}</small></div>${archived
+        ?btn('View archive','open-project','ghost small',e.project===true?e.id:e.linkedProject||e.projectId)
+        :btn(e.project?'Open':'Edit',e.project?'open-project':e.session?'v2-edit':'edit-event','ghost small',e.session?'sessions:'+e.id:e.id)}${archived||e.project||e.session?'':`<button class="icon-btn" data-action="delete-event" data-id="${esc(e.id)}" aria-label="Delete event">✕</button>`}</div>`;}
+function dashboard(){const allProjects=state.projects,p=allProjects.filter(x=>!projectIsArchived(x)),active=p.filter(x=>['Filming','Editing','Ready'].includes(x.status)),published=allProjects.filter(x=>x.status==='Published'),due=entries().filter(e=>!calendarEntryArchived(e)).filter(e=>e.date>=today()&&(!e.project||p.find(x=>x.id===e.id)?.status!=='Published')).slice(0,5);const metric=(label,val,note,i,target)=>`<a class="metric overview-link" href="#${target}"><div class="metric-top">${label}<span class="metric-icon">${icon(i)}</span></div><div class="metric-value">${val}</div><div class="metric-note">${note}</div></a>`;
+return head('YOUR CREATIVE WORKSPACE','Creator overview','Plan, film, edit and publish — one project at a time.')+`<p class="muted small-text" id="overview-refresh-status"></p>`+dashboard21()+`<div class="metrics">${metric('Total projects',allProjects.length,'Lifetime projects','projects','projects/lifetime')}${metric('In production',active.length,'Filming, editing or ready','activity','projects/production')}${metric('Published',published.length,'Lifetime completed videos','check','projects/published-history')}${metric('Equipment',state.equipment.length,'Items in your inventory','equipment','equipment/all')}</div><div class="overview-layout"><div class="overview-columns"><div class="overview-column overview-production"><section class="panel"><div class="panel-head"><h2>Production pipeline</h2><a class="text-link" href="#projects">All projects ↗</a></div><div class="pipeline">${statuses.map(s=>{const n=p.filter(x=>x.status===s).length;return `<div class="pipeline-row"><span>${s}</span>${bar(p.length?Math.round(n/p.length*100):0)}<span>${n}</span></div>`;}).join('')}</div></section></div><div class="overview-column overview-schedule"><section class="panel"><div class="panel-head"><h2>Upcoming schedule</h2><a class="text-link" href="#calendar">Calendar ↗</a></div>${due.length?due.map(eventRow).join(''):empty('calendar','Nothing scheduled','Add a publish date or calendar event.',btn('+ Add event','new-event','ghost small'))}</section></div><div class="overview-column overview-recent"><section class="panel"><div class="panel-head"><h2>Recent projects</h2><a class="text-link" href="#projects">View all ↗</a></div>${p.length?p.slice().reverse().slice(0,5).map(x=>`<div class="list-row"><div class="metric-icon">${icon('projects')}</div><div class="grow"><strong>${esc(x.title)}</strong><small>${esc(x.type)} · ${esc(pretty(x.date))}</small></div>${status(x.status)}${btn('Open','open-project','ghost small',x.id)}</div>`).join(''):allProjects.length
+        ?empty(
+            'archive',
+            'No active projects',
+            allProjects.length===1
+                ?'Your completed project is safely archived.'
+                :'Your '+allProjects.length+' completed projects are safely archived.',
+            '<div class="archive-empty-actions"><a class="btn ghost small" href="#projects/archived">View archive</a>'+btn('+ New project','new-project','ghost small')+'</div>'
+        )
+        :empty('projects','Start your first project','Create a video project and organize the shots, checklist and publish date.',btn('+ New project','new-project','ghost small'))}</section></div><div class="overview-column overview-printers"></div></div></div>`;}
 const options=(arr,selected)=>arr.map(x=>`<option${x===selected?' selected':''}>${esc(x)}</option>`).join('');
-function projectCards(){const p=state.projects.filter(x=>(filter==='In production'?['Filming','Editing','Ready'].includes(x.status):filter==='All'||x.status===filter)&&`${x.title} ${x.description} ${x.type}`.toLowerCase().includes(search.toLowerCase()));return p.length?`<div class="card-grid">${p.map(x=>`<article class="project-card"><div class="card-top"><span class="muted small-text">${esc(x.type)}</span>${status(x.status)}</div><h2>${esc(x.title)}</h2><p class="card-description">${esc(x.description||'No description added.')}</p><div class="muted small-text">Publish: ${esc(pretty(x.date))}</div>${progress(x)}<div class="card-bottom project-card-actions">${btn('Open project','open-project','primary',x.id)}${btn('Edit','edit-project','ghost',x.id)}${btn('Delete','delete-project','danger',x.id)}</div></article>`).join('')}</div>`:empty('projects','No matching projects',state.projects.length?'Try changing your search or filter.':'Add your first video to start planning.',btn('+ New project','new-project','ghost small'));}
-function projects(){return head('PRODUCTION','Video projects','Manage ideas, shot lists, deadlines and production status.',btn('+ New project','new-project'))+`<div class="toolbar"><input class="search" id="project-search" aria-label="Search projects" placeholder="Search projects…" value="${esc(search)}"><select id="project-filter" aria-label="Filter project status">${options(['All','In production',...statuses],filter)}</select></div><div id="project-results">${projectCards()}</div>`;}
+
+function projectIsArchived(p){
+    return p?.archived===true;
+}
+
+function projectArchiveDate(p){
+    const stamp=new Date(p.archivedAt||'');
+    return Number.isFinite(stamp.getTime())
+        ?stamp.toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'})
+        :'Date unavailable';
+}
+
+function projectMatchesFilter(p,selected){
+    if(selected==='Archived')return projectIsArchived(p);
+    if(selected==='All (including archived)')return true;
+    if(selected==='Published (including archived)')
+        return p.status==='Published';
+    if(projectIsArchived(p))return false;
+
+    if(selected==='In production')
+        return ['Filming','Editing','Ready'].includes(p.status);
+
+    return selected==='All'||p.status===selected;
+}
+
+function projectArchiveButton(p){
+    if(projectIsArchived(p))
+        return btn('Restore','restore-project','ghost',p.id);
+
+    if(p.status==='Published')
+        return btn('Archive','archive-project','ghost archive-action',p.id,'archive');
+
+    return '';
+}
+
+function projectCardActions(p){
+    const open=btn('Open project','open-project','primary',p.id);
+
+    if(projectIsArchived(p))
+        return open+projectArchiveButton(p);
+
+    return open+
+        btn('Edit','edit-project','ghost',p.id)+
+        projectArchiveButton(p)+
+        btn('Delete','delete-project','danger',p.id);
+}
+
+async function projectArchive(id,action){
+    const p=state.projects.find(x=>x.id===id);
+
+    if(!p||!['archive','restore'].includes(action))
+        return false;
+
+    const archiving=action==='archive';
+
+    if(archiving&&(projectIsArchived(p)||p.status!=='Published'))
+        return false;
+
+    if(!archiving&&!projectIsArchived(p))
+        return false;
+
+    if(aiBusy||ai32Unsaved){
+        toast('Finish the current Assistant request or save its draft first.',true);
+        return false;
+    }
+
+    const question=archiving
+        ?'Archive "'+p.title+'"?\n\nProject content and publishing history will be preserved. Restore the project to resume editing.'
+        :'Restore "'+p.title+'"?\n\nThe project will return to the workspace with its Published status intact.';
+
+    if(!confirm(question))return false;
+
+    const ok=await update(s=>{
+        const target=s.projects.find(x=>x.id===id);
+
+        if(archiving){
+            target.archived=true;
+            target.archivedAt=new Date().toISOString();
+        }else{
+            delete target.archived;
+            delete target.archivedAt;
+        }
+    },archiving?'Project archived.':'Project restored.',{
+        projectId:id,
+        action
+    });
+
+    if(ok){
+        filter=archiving?'Archived':'Published';
+        search='';
+        const destination=archiving
+            ?'projects/archived'
+            :'projects/published';
+
+        if(location.hash==='#'+destination)render();
+        else go(destination);
+    }
+
+    return ok;
+}
+
+function projectCards(){const p=state.projects.filter(x=>projectMatchesFilter(x,filter)&&`${x.title} ${x.description} ${x.type}`.toLowerCase().includes(search.toLowerCase()));return p.length?`<div class="card-grid">${p.map(x=>`<article class="project-card"><div class="card-top"><span class="muted small-text">${esc(x.type)}</span>${status(x.status)}${projectIsArchived(x)?status('Archived'):''}</div><h2>${esc(x.title)}</h2><p class="card-description">${esc(x.description||'No description added.')}</p><div class="muted small-text">Publish: ${esc(pretty(x.date))}</div>${projectIsArchived(x)?`<p class="muted small-text">Archived: ${esc(projectArchiveDate(x))} · Read-only</p>`:''}${progress(x)}<div class="card-bottom project-card-actions">${projectCardActions(x)}</div></article>`).join('')}</div>`:empty('projects','No matching projects',state.projects.length?'Try changing your search or filter.':'Add your first video to start planning.',btn('+ New project','new-project','ghost small'));}
+function projects(){return head('PRODUCTION','Video projects','Manage ideas, shot lists, deadlines and production status.',btn('+ New project','new-project'))+`<div class="toolbar"><input class="search" id="project-search" aria-label="Search projects" placeholder="Search projects…" value="${esc(search)}"><select id="project-filter" aria-label="Filter project status">${options(['All','In production',...statuses,'Archived','All (including archived)','Published (including archived)'],filter)}</select></div><div id="project-results">${projectCards()}</div>`;}
 function tasks(p,k,label,placeholder){return `<section class="panel ${k==='shots'&&ai34Expanded?'ai34-expanded':''}"><div class="panel-head"><h2>${label}</h2><span class="muted small-text">${p[k].filter(t=>t.done).length}/${p[k].length} done</span></div>${k==='shots'&&p.shots.length?ai34ShotTools(p):''}${p[k].length?`<div class="card-bottom" style="margin:0 0 10px"><button type="button" class="btn ghost small" data-action="project-bulk-tasks" data-id="${esc(p.id)}" data-kind="${k}">Bulk select / manage</button></div>`:''}${p[k].length?p[k].map((t,i)=>`<div class="task ${t.done?'done':''}"><input type="checkbox" id="task-${esc(t.id)}" data-task="${esc(t.id)}" data-kind="${k}" data-project="${esc(p.id)}" ${t.done?'checked':''}><label for="task-${esc(t.id)}">${esc(t.text)}${k==='shots'?ai33ShotDetails(t):''}</label>${k==='shots'&&ai34Expanded?ai34MoveButtons(p,t,i):''}<button class="icon-btn" data-action="edit-task" data-id="${esc(p.id)}" data-kind="${k}" data-task="${esc(t.id)}" aria-label="Edit task">✎</button><button class="icon-btn" data-action="delete-task" data-id="${esc(p.id)}" data-kind="${k}" data-task="${esc(t.id)}" aria-label="Delete task">✕</button></div>`).join(''):'<p class="muted small-text">Nothing added yet.</p>'}<form class="task-form" data-project="${esc(p.id)}" data-kind="${k}"><input name="task" required maxlength="500" aria-label="${label} item" placeholder="${placeholder}"><button class="btn primary" type="submit">+ Add</button></form>${k==='checklist'&&!p[k].length?`<div class="detail-meta">${btn('Add starter checklist','starter-checklist','ghost small',p.id)}</div>`:''}</section>`;}
-function detail(id){const p=state.projects.find(x=>x.id===id);if(!p)return head('PRODUCTION','Project not found','This project may have been removed.')+`<a class="text-link" href="#projects">Back to projects</a>`;return `<a class="text-link" href="#projects">← All projects</a><div class="page-head detail"><div><div class="eyebrow">${esc(p.type.toUpperCase())}</div><h1>${esc(p.title)}</h1><div class="detail-meta">${status(p.status)}<span class="muted">Publish: ${esc(pretty(p.date))}</span></div></div><div class="detail-actions"><button class="btn ghost" data-ai33-print="${esc(p.id)}">Print plan</button>
+
+function archivedTasks(p,key,label){
+    return `<section class="panel">
+        <div class="panel-head">
+            <h2>${esc(label)}</h2>
+            <span class="muted small-text">
+                ${p[key].filter(t=>t.done).length}/${p[key].length} done
+            </span>
+        </div>
+        ${p[key].length?p[key].map(t=>`
+            <div class="task ${t.done?'done':''}">
+                <span aria-label="${t.done?'Complete':'Incomplete'}">
+                    ${t.done?'✓':'○'}
+                </span>
+                <div class="grow">
+                    ${esc(t.text)}
+                    ${key==='shots'?ai33ShotDetails(t):''}
+                </div>
+            </div>`).join(''):
+            '<p class="muted">Nothing added yet.</p>'}
+    </section>`;
+}
+
+
+function archivedConversationHistory(p){
+    const chats=(state.ai_chats||[])
+        .filter(c=>c.projectId===p.id)
+        .slice()
+        .sort((a,b)=>b.updated.localeCompare(a.updated));
+
+    function turns(c){
+        try{
+            const items=JSON.parse(c.turns);
+            return Array.isArray(items)?items:null;
+        }catch{
+            return null;
+        }
+    }
+
+    return `<section class="panel">
+        <div class="panel-head">
+            <h2>Creator's Assistant history</h2>
+            <span class="muted small-text">Read-only</span>
+        </div>
+        ${chats.length?chats.map(c=>{
+            const items=turns(c);
+
+            return `<details>
+                <summary>
+                    ${esc(c.title)}
+                    <span class="muted small-text">
+                        ${items?items.length+(items.length===1?' turn':' turns'):'History unavailable'}
+                    </span>
+                </summary>
+                ${items?items.map(t=>`
+                    <div class="notice">
+                        <small class="muted">${esc(t.date)}</small>
+                        <p><strong>Question</strong></p>
+                        <div style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(t.question)}</div>
+                        <p><strong>Assistant</strong></p>
+                        <div style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(t.answer)}</div>
+                    </div>`).join('')||
+                    '<p class="muted">No saved turns.</p>':
+                    '<p class="muted">Saved history could not be displayed.</p>'}
+            </details>`;
+        }).join(''):
+        '<p class="muted">No saved project conversations.</p>'}
+    </section>`;
+}
+
+
+function archivedScheduleHistory(p){
+    const events=(state.events||[])
+        .filter(e=>e.projectId===p.id);
+
+    const sessions=(state.sessions||[])
+        .filter(e=>e.project===p.id);
+
+    return `<section class="panel">
+        <div class="panel-head">
+            <h2>Production schedule history</h2>
+            <span class="muted small-text">Read-only</span>
+        </div>
+        ${events.map(e=>`
+            <div class="list-row">
+                <div class="grow">
+                    <strong>${esc(e.title)}</strong>
+                    <small>${esc(e.date)} · ${esc(e.type)}</small>
+                    <p class="detail-note">${esc(e.notes||'')}</p>
+                </div>
+            </div>`).join('')}
+        ${sessions.map(e=>`
+            <div class="list-row">
+                <div class="grow">
+                    <strong>${esc(e.name)}</strong>
+                    <small>
+                        ${esc(e.date)} · ${esc(e.start)}
+                        · ${esc(e.minutes)} min
+                    </small>
+                    <p class="muted small-text">
+                        Film ${esc(e.work)} min /
+                        Rest ${esc(e.rest)} min
+                    </p>
+                    <p class="detail-note">${esc(e.notes||'')}</p>
+                </div>
+            </div>`).join('')}
+        ${!events.length&&!sessions.length
+            ?'<p class="muted">No associated schedule records.</p>'
+            :''}
+    </section>`;
+}
+
+function archivedProjectDetail(p){
+    return `<a class="text-link" href="#projects/archived">
+        ← Archived projects
+        </a>
+        <div class="page-head detail">
+            <div>
+                <div class="eyebrow">${esc(p.type.toUpperCase())}</div>
+                <h1>${esc(p.title)}</h1>
+                <div class="detail-meta">
+                    ${status(p.status)}
+                    ${status('Archived')}
+                </div>
+                <p>Published: ${esc(pretty(p.date))}</p>
+                <p>Archived: ${esc(projectArchiveDate(p))}</p>
+            </div>
+            <div class="detail-actions">
+                <button class="btn ghost"
+                    data-ai33-print="${esc(p.id)}">Print plan</button>
+                ${btn('Restore project','restore-project','primary',p.id)}
+            </div>
+        </div>
+        <div class="notice">
+            This project is archived and read-only.
+            Restore it to resume editing.
+        </div>
+        <div class="split">
+            <section class="panel">
+                <div class="panel-head"><h2>Project notes</h2></div>
+                <p class="detail-note muted">${esc(p.description||'No notes added.')}</p>
+            </section>
+            <section class="panel">
+                <div class="panel-head"><h2>Production status</h2></div>
+                ${status(p.status)}
+                ${progress(p)}
+            </section>
+        </div>
+        <div class="split">
+            ${archivedTasks(p,'shots','Shot list')}
+            ${archivedTasks(p,'checklist','Filming checklist')}
+        </div>
+        <div class="archive-history-stack">
+            ${archivedScheduleHistory(p)}
+            ${archivedConversationHistory(p)}
+        </div>`;
+}
+
+function detail(id){const p=state.projects.find(x=>x.id===id);if(!p)return head('PRODUCTION','Project not found','This project may have been removed.')+`<a class="text-link" href="#projects">Back to projects</a>`;if(projectIsArchived(p))return archivedProjectDetail(p);return `<a class="text-link" href="#projects">← All projects</a><div class="page-head detail"><div><div class="eyebrow">${esc(p.type.toUpperCase())}</div><h1>${esc(p.title)}</h1><div class="detail-meta">${status(p.status)}<span class="muted">Publish: ${esc(pretty(p.date))}</span></div></div><div class="detail-actions"><button class="btn ghost" data-ai33-print="${esc(p.id)}">Print plan</button>
     <button type="button" class="btn ghost"
         id="ai-project-toggle" data-id="${esc(p.id)}"
         aria-expanded="${aiProjectOpen&&aiProjectScope===p.id}">
         Creator's Assistant
-    </button> ${btn('Edit project','edit-project','ghost',p.id)} ${btn('Delete','delete-project','danger',p.id)}</div></div><div class="split"><section class="panel"><div class="panel-head"><h2>Project notes</h2></div><p class="detail-note muted">${esc(p.description||'Add notes, creative direction or a video outline.')}</p></section><section class="panel"><div class="panel-head"><h2>Production status</h2></div><select id="detail-status" data-id="${esc(p.id)}" aria-label="Production status">${options(statuses,p.status)}</select>${progress(p)}</section></div><div class="split">${tasks(p,'shots','Shot list','Add a shot…')}${tasks(p,'checklist','Filming checklist','Add a checklist item…')}</div>`;}
+    </button> ${btn('Edit project','edit-project','ghost',p.id)} ${projectArchiveButton(p)} ${btn('Delete','delete-project','danger',p.id)}</div></div><div class="split"><section class="panel"><div class="panel-head"><h2>Project notes</h2></div><p class="detail-note muted">${esc(p.description||'Add notes, creative direction or a video outline.')}</p></section><section class="panel"><div class="panel-head"><h2>Production status</h2></div><select id="detail-status" data-id="${esc(p.id)}" aria-label="Production status">${options(statuses,p.status)}</select>${progress(p)}</section></div><div class="split">${tasks(p,'shots','Shot list','Add a shot…')}${tasks(p,'checklist','Filming checklist','Add a checklist item…')}</div>`;}
 // Equipment investment calculations
 function gearCostCents(value){
   if(value===undefined||value===null)return null;
@@ -485,7 +774,7 @@ return summary+(a.length?`<div class="card-grid">${a.map(x=>`<article class="equ
 <div class="gear-purchase-cost">${gearCostCents(x.purchaseCost)===null?'<span class="muted small-text">Price not recorded</span>':gearMoney(gearCostCents(x.purchaseCost))}</div>
 <p class="card-description">${esc(x.notes||'No notes added.')}</p><div class="card-bottom">${btn('Edit item','edit-equipment','ghost',x.id)}${btn('Delete','delete-equipment','danger',x.id)}</div></article>`).join('')}</div>`:empty('equipment','No matching equipment',state.equipment.length?'Try changing your search or filter.':'Catalog your cameras, lenses, lights and other gear.',btn('+ Add gear','new-equipment','ghost small')));}
 function equipment(){return head('GEAR LIBRARY','Equipment inventory','Keep track of your gear, condition and notes.',btn('+ Add gear','new-equipment'))+gearInvestmentPanel()+`<div class="toolbar">${btn('Manage categories','21-categories','ghost')} ${btn('Bulk import','21-import','ghost','equipment')}</div><div class="toolbar"><input class="search" id="equipment-search" aria-label="Search equipment" placeholder="Search equipment…" value="${esc(equipSearch)}"><select id="equipment-filter" aria-label="Filter equipment category">${options(['All',...equipmentCategories()],equipFilter)}</select></div><div id="equipment-results">${equipmentCards()}</div>`;}
-function calendar(){const y=month.getFullYear(),m=month.getMonth(),first=new Date(y,m,1),start=new Date(y,m,1-first.getDay()),all=entries().filter(e=>ai34Filter==='All'||ai34Category(e)===ai34Filter),days=Array.from({length:42},(_,i)=>new Date(start.getFullYear(),start.getMonth(),start.getDate()+i));const monthEvents=all.filter(e=>e.date.startsWith(`${y}-${String(m+1).padStart(2,'0')}`));return head('SCHEDULING','Content calendar','See publish dates, filming sessions and production milestones.')+`<section class="panel calendar-panel"><div class="panel-head"><div class="calendar-controls"><button class="icon-btn" data-action="prev-month" aria-label="Previous month">‹</button><h2>${first.toLocaleDateString(undefined,{month:'long',year:'numeric'})}</h2><button class="icon-btn" data-action="next-month" aria-label="Next month">›</button></div>${btn('Today','today-month','ghost small')}</div>${ai34CalendarTools()}<div class="calendar-grid">${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(d=>`<div class="weekday">${d}</div>`).join('')}${days.map(d=>{const key=dateKey(d);return `<div class="day ${d.getMonth()!==m?'other':''} ${key===today()?'today':''}"><button class="daynum" data-action="new-event" data-id="${key}" aria-label="Add event on ${key}">${d.getDate()}</button>${all.filter(e=>e.date===key).map(e=>`<button class="event-chip ${e.project?'':'custom'} ${ai34Color(e)}" title="${esc(e.title)}" data-action="${e.project?'open-project':e.session?'v2-edit':'edit-event'}" data-id="${esc(e.session?'sessions:'+e.id:e.id)}">${esc(e.title)}</button>`).join('')}</div>`;}).join('')}</div></section><section class="panel agenda"><div class="panel-head"><h2>Monthly agenda</h2><span class="muted small-text">${monthEvents.length} scheduled</span></div>${monthEvents.length?monthEvents.map(eventRow).join(''):empty('calendar','No scheduled content','Click a day to add an event or assign a publish date to a project.')}</section>`;}
+function calendar(){const y=month.getFullYear(),m=month.getMonth(),first=new Date(y,m,1),start=new Date(y,m,1-first.getDay()),all=entries().filter(e=>ai34Filter==='All'||ai34Category(e)===ai34Filter),days=Array.from({length:42},(_,i)=>new Date(start.getFullYear(),start.getMonth(),start.getDate()+i));const monthEvents=all.filter(e=>e.date.startsWith(`${y}-${String(m+1).padStart(2,'0')}`));return head('SCHEDULING','Content calendar','See publish dates, filming sessions and production milestones.')+`<section class="panel calendar-panel"><div class="panel-head"><div class="calendar-controls"><button class="icon-btn" data-action="prev-month" aria-label="Previous month">‹</button><h2>${first.toLocaleDateString(undefined,{month:'long',year:'numeric'})}</h2><button class="icon-btn" data-action="next-month" aria-label="Next month">›</button></div>${btn('Today','today-month','ghost small')}</div>${ai34CalendarTools()}<div class="calendar-grid">${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(d=>`<div class="weekday">${d}</div>`).join('')}${days.map(d=>{const key=dateKey(d);return `<div class="day ${d.getMonth()!==m?'other':''} ${key===today()?'today':''}"><button class="daynum" data-action="new-event" data-id="${key}" aria-label="Add event on ${key}">${d.getDate()}</button>${all.filter(e=>e.date===key).map(e=>`<button class="event-chip ${e.project?'':'custom'} ${ai34Color(e)}" title="${esc(e.title)}" data-action="${calendarEntryArchived(e)||e.project?'open-project':e.session?'v2-edit':'edit-event'}" data-id="${esc(calendarEntryArchived(e)?(e.project===true?e.id:e.linkedProject||e.projectId):e.session?'sessions:'+e.id:e.id)}">${esc(e.title)}</button>`).join('')}</div>`;}).join('')}</div></section><section class="panel agenda"><div class="panel-head"><h2>Monthly agenda</h2><span class="muted small-text">${monthEvents.length} scheduled</span></div>${monthEvents.length?monthEvents.map(eventRow).join(''):empty('calendar','No scheduled content','Click a day to add an event or assign a publish date to a project.')}</section>`;}
 function settings(){return head('WORKSPACE','Settings & backups','Your data stays on the computer hosting Unbound.')+`<div class="notice">Password login is enabled; HTTP is not encrypted. Use a trusted private network only. Never expose port 8787 directly to the internet.</div><div class="settings-grid">${UnboundTheme.settingsPanel()}${overviewRefresh.settingsPanel()}<section class="panel"><div class="panel-head"><h2>Export workspace</h2></div><p>Download a JSON backup of all workspace modules (excluding credentials).</p>${btn('Download backup','export')}</section><section class="panel"><div class="panel-head"><h2>Restore workspace</h2></div><p>Import a previously exported backup. V2.1 backups replace all workspace records; older backups replace only the modules they contain. Export first.</p>${btn('Import backup','import','ghost')}</section><section class="panel"><div class="panel-head"><h2>Sample workspace</h2></div><p>Add example projects and gear inspired by TwitchdPrints. Existing records are preserved.</p>${btn('Add sample data','sample','ghost')}</section><section class="panel"><div class="panel-head"><h2>Local storage</h2></div><p>Data is saved in the server’s SQLite database and shared across browsers connected to this server. Use Refresh to see changes made on another device.</p><p>Projects: ${state.projects.length} · Equipment: ${state.equipment.length} · Events: ${state.events.length}</p></section>${backupPanel()}${brandingPanel()}</div>`;}
 
 /* UI-007 — Mobile navigation */
@@ -637,12 +926,12 @@ function syncMobileNavigation(navElement, tab, previousScroll) {
     navElement._unboundMobileNav.refresh(tab, previousScroll);
 }
 
-function render(){if(!loaded)return;renderLogo();const r=route(),tab=r.startsWith('project/')?'projects':r;aiProjectRestore(r);const navScroll=$('#nav').scrollLeft;$('#nav').innerHTML=nav.map(([k,t])=>`<a href="#${k}" class="nav-item ${tab===k?'active':''}" ${tab===k?'aria-current="page"':''}>${icon(k)}<span>${t}</span></a>`).join('');syncMobileNavigation($('#nav'),tab,navScroll);$('#crumb').textContent=nav.find(n=>n[0]===tab)?.[1]||'Overview';$('#content').innerHTML=r.startsWith('project/')?detail(r.slice(8))+aiProjectPanel(r.slice(8)):(specs[r]?modulePage(r):({dashboard,projects,calendar,equipment,settings,ai:aiPage}[r]||dashboard)());if(r==='settings')backupStatus();if(r==='analytics')status21();if(aiProjectView())aiStatus();mountNasBackupMonitor(r==='dashboard');overviewRefresh.rendered();}
+function render(){if(!loaded)return;renderLogo();const r=route(),tab=r.startsWith('project/')?'projects':r;aiProjectRestore(r);const navScroll=$('#nav').scrollLeft;$('#nav').innerHTML=nav.map(([k,t])=>`<a href="#${k}" class="nav-item ${tab===k?'active':''}" ${tab===k?'aria-current="page"':''}>${icon(k)}<span>${t}</span></a>`).join('');syncMobileNavigation($('#nav'),tab,navScroll);$('#crumb').textContent=nav.find(n=>n[0]===tab)?.[1]||'Overview';$('#content').innerHTML=r.startsWith('project/')?detail(r.slice(8))+(projectIsArchived(state.projects.find(p=>p.id===r.slice(8)))?'':aiProjectPanel(r.slice(8))):(specs[r]?modulePage(r):({dashboard,projects,calendar,equipment,settings,ai:aiPage}[r]||dashboard)());if(r==='settings')backupStatus();if(r==='analytics')status21();if(aiProjectView())aiStatus();mountNasBackupMonitor(r==='dashboard');overviewRefresh.rendered();}
 const field=(label,name,value='',kind='text',required=false)=>`<div class="form-field"><label for="f-${name}">${label}</label>${kind==='textarea'?`<textarea id="f-${name}" name="${name}" maxlength="10000" ${required?'required':''}>${esc(value)}</textarea>`:`<input id="f-${name}" name="${name}" type="${kind}" value="${esc(value)}" ${required?'required':''} ${kind==='text'?'maxlength="500"':''}>`}</div>`;
 const selectField=(label,name,arr,val)=>`<div class="form-field"><label for="f-${name}">${label}</label><select id="f-${name}" name="${name}">${options(arr,val)}</select></div>`;
 function openModal(title,fields,save,leadingActions=''){$('#modal').classList.remove('ai34-wide','ai34-film','unbound-shot-editor');
 if(title==='Edit shot')$('#modal').classList.add('unbound-shot-editor');if(title==='Review production plan')$('#modal').classList.add('ai34-wide');ai34ModalMessage('',false);$('#modal-title').textContent=title;$('#modal-fields').innerHTML=fields;$('#modal-leading-actions').innerHTML=leadingActions;modalSave=save;$('#modal').showModal();$('#modal-fields').querySelector('input,select,textarea')?.focus();}
-function projectModal(id){const p=state.projects.find(x=>x.id===id);openModal(p?'Edit project':'New video project',field('Project title','title',p?.title,'text',true)+`<div class="form-row">${selectField('Content type','type',types,p?.type||types[0])}${selectField('Production status','status',statuses,p?.status||statuses[0])}</div>`+field('Target publish date','date',p?.date,'date')+field('Description / creative notes','description',p?.description,'textarea'),async f=>{if(!f.title.trim())return false;const record={...f,title:f.title.trim(),id:p?.id||uid(),shots:p?.shots||[],checklist:p?.checklist||[]};const ok=await update(s=>{if(p)s.projects=s.projects.map(x=>x.id===p.id?record:x);else s.projects.push(record);},p?'Project updated.':'Project created.');if(ok&&!p)go('project/'+record.id);return ok;});}
+function projectModal(id){const p=state.projects.find(x=>x.id===id);if(projectIsArchived(p)){toast('Restore this project before editing.',true);return;}openModal(p?'Edit project':'New video project',field('Project title','title',p?.title,'text',true)+`<div class="form-row">${selectField('Content type','type',types,p?.type||types[0])}${selectField('Production status','status',statuses,p?.status||statuses[0])}</div>`+field('Target publish date','date',p?.date,'date')+field('Description / creative notes','description',p?.description,'textarea'),async f=>{if(!f.title.trim())return false;const record={...p,...f,title:f.title.trim(),id:p?.id||uid(),shots:p?.shots||[],checklist:p?.checklist||[]};const ok=await update(s=>{if(p)s.projects=s.projects.map(x=>x.id===p.id?record:x);else s.projects.push(record);},p?'Project updated.':'Project created.');if(ok&&!p)go('project/'+record.id);return ok;});}
 function equipModal(id){const p=state.equipment.find(x=>x.id===id);openModal(p?'Edit gear':'Add equipment',field('Equipment name','name',p?.name,'text',true)+`<div class="form-row">${selectField('Category','category',equipmentCategories(),p?.category||equipmentCategories()[0])}${selectField('Condition','condition',conditions,p?.condition||conditions[0])}</div>`+`<div class="form-field">
 <label for="gear-purchase-cost">Purchase cost (USD, optional)</label>
 <input id="gear-purchase-cost" name="purchaseCost"
@@ -662,6 +951,10 @@ else item.purchaseCost=Math.floor(cents/100)+'.'+String(cents%100).padStart(2,'0
 return update(s=>{if(p)s.equipment=s.equipment.map(x=>x.id===p.id?item:x);else s.equipment.push(item);},'Equipment saved.');});}
 function eventModal(id,date){
     const p=state.events.find(x=>x.id===id);
+    if(p&&calendarEntryArchived(p)){
+        toast('Restore the project before editing its calendar history.',true);
+        return;
+    }
     const projectField=moduleField(
         ['projectId','Project (optional)','project'],p
     );
@@ -727,14 +1020,19 @@ function addSamples(){const task=text=>({id:uid(),text,done:false});return updat
 function download(){const b=new Blob([JSON.stringify({format:'twitchdprints-creator-hub',version:3,exportedAt:new Date().toISOString(),state},null,2)],{type:'application/json'}),url=URL.createObjectURL(b),a=document.createElement('a');a.href=url;a.download=`twitchdprints-backup-${today()}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);toast('Backup downloaded.');}
 $('#modal-form').addEventListener('submit',async e=>{e.preventDefault();if(!modalSave||saving)return;ai34ModalMessage('',false);const f=Object.fromEntries(new FormData(e.target));const b=$('#modal-submit');b.disabled=true;try{if(await modalSave(f))$('#modal').close();}finally{b.disabled=false;}});
 document.addEventListener('submit',async e=>{if(!e.target.matches('.task-form'))return;e.preventDefault();const form=e.target,text=new FormData(form).get('task').trim();if(!text)return;await update(s=>s.projects.find(x=>x.id===form.dataset.project)[form.dataset.kind].push({id:uid(),text,done:false}),'Task added.');});
-document.addEventListener('click',async e=>{const b=e.target.closest('[data-action]');if(!b)return;const {action,id,kind,task}=b.dataset;if(action==='close-modal'){$('#modal').close();return;}if(action==='refresh'){await load(true);return;}if(!loaded||saving)return;switch(action){case 'new-project':projectModal();break;case 'edit-project':projectModal(id);break;case 'open-project':go('project/'+id);break;case 'delete-project':{
+document.addEventListener('click',async e=>{const b=e.target.closest('[data-action]');if(!b)return;const {action,id,kind,task}=b.dataset;if(action==='close-modal'){$('#modal').close();return;}if(action==='refresh'){await load(true);return;}if(!loaded||saving)return;switch(action){case 'new-project':projectModal();break;case 'edit-project':projectModal(id);break;case 'open-project':go('project/'+id);break;case 'archive-project':await projectArchive(id,'archive');break;case 'restore-project':await projectArchive(id,'restore');break;case 'delete-project':{
     const project=state.projects.find(x=>x.id===id);
     if(!project)break;
+    if(projectIsArchived(project)){toast('Restore this project before deleting.',true);break;}
     if(confirm('Delete "'+project.title+'"?\n\nThis permanently removes the project, its shot list, checklist and project publish date. Saved assistant conversations and standalone calendar events are retained.')){
         if(await update(s=>s.projects=s.projects.filter(x=>x.id!==id),'Project deleted.'))go('projects');
     }
     break;
 }case 'new-equipment':equipModal();break;case 'edit-equipment':equipModal(id);break;case 'delete-equipment':if(confirm('Delete this equipment record?'))await update(s=>s.equipment=s.equipment.filter(x=>x.id!==id),'Equipment deleted.');break;case 'new-event':eventModal(null,id);break;case 'edit-event':eventModal(id);break;case 'delete-event':
+if(calendarEntryArchived(state.events.find(x=>x.id===id)||{})){
+    toast('Restore the project before deleting its calendar history.',true);
+    break;
+}
 if(confirm('Delete this calendar event?')){
     const dialog=$('#modal');
     const inside=dialog.contains(b);

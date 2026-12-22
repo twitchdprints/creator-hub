@@ -1424,3 +1424,29 @@ a.cal-project-link:focus-visible{
         scroll-behavior: auto;
     }
 }
+
+/* Project archive presentation */
+.btn.archive-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    border-color: #a184ed;
+}
+.btn.archive-action svg {
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+}
+.archive-empty-actions {
+    display: flex;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+.archive-history-stack {
+    display: grid;
+    gap: 14px;
+    margin-top: 14px;
+    min-width: 0;
+}

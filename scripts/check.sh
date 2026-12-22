@@ -4,6 +4,7 @@ cd "$(dirname "$0")/.."
 python3 -m py_compile server.py modules.py hub21.py agent30.py setup-ai.py tests/test_api.py
 for f in static/*.js; do node --check "$f"; done
 PYTHONPATH=. python3 tests/test_api.py
+PYTHONPATH=. python3 tests/test_project_archive.py
 PYTHONPATH=. python3 tests/test_simulation.py
 
 PYTHONPATH=. python3 tests/test_demo.py
@@ -27,6 +28,7 @@ PYTHONPATH=. python3 tests/test_nas_backup.py
 node tests/test_equipment_investment.js
 
 node tests/test_overview_navigation.js
+node tests/test_project_archive_ui.js
 
 node tests/test_overview_refresh.js
 
