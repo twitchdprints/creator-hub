@@ -215,6 +215,252 @@ with tempfile.TemporaryDirectory() as td:
             assert server.valid_state(after['state'])
             print('PASS backend truncation, saved drafts and project preservation')
 
+            # Project archive lifecycle through authenticated HTTP API.
+            import copy
+
+            _, current = req('/api/state')
+            original = copy.deepcopy(current)
+            original['state']['projects'][0]['status'] = 'Published'
+
+            original['state']['events'].append({
+                'id': 'archive-event',
+                'title': 'Published film',
+                'date': '2030-01-01',
+                'type': 'Publishing',
+                'notes': 'Preserve publishing history',
+                'projectId': 'p'
+            })
+
+            original['state']['ai_chats'].append({
+                'id': 'archive-chat',
+                'title': 'Production conversation',
+                'updated': '2030-01-01T00:00:00+00:00',
+                'turns': '[]',
+                'projectId': 'p'
+            })
+
+            original['state']['sessions'].append({
+                'id': 'archive-session',
+                'name': 'Original filming session',
+                'project': 'p',
+                'date': '2030-01-01',
+                'start': '10:00',
+                'minutes': '60',
+                'work': '15',
+                'rest': '10',
+                'notes': 'Preserve filming history'
+            })
+
+            original['state']['experiments'].append({
+                'id': 'archive-experiment',
+                'name': 'Original thumbnail test',
+                'project': 'p',
+                'variantA': 'Original thumbnail',
+                'variantB': 'Alternative thumbnail',
+                'impressionsA': '100',
+                'clicksA': '10',
+                'impressionsB': '100',
+                'clicksB': '8',
+                'winner': 'A',
+                'notes': 'Preserve experiment history',
+                'imageA': '',
+                'imageB': ''
+            })
+
+            assert req('/api/state', original, 'PUT')[0] == 200
+            _, published = req('/api/state')
+
+            candidate = copy.deepcopy(published)
+            candidate['state']['projects'][0].update({
+                'archived': True,
+                'archivedAt': '2030-01-01T00:00:00.000Z'
+            })
+
+            # Ordinary saves cannot change archive status.
+            assert req('/api/state', candidate, 'PUT')[0] == 409
+
+            candidate['archiveAction'] = {
+                'projectId': 'p',
+                'action': 'archive'
+            }
+
+            assert req('/api/state', candidate, 'PUT')[0] == 200
+            assert req('/api/state', candidate, 'PUT')[0] == 409
+
+            _, archived = req('/api/state')
+
+            assert archived['state']['projects'][0]['status'] == 'Published'
+            assert archived['state']['projects'][0]['archived'] is True
+            assert archived['state']['events'] == published['state']['events']
+            assert archived['state']['ai_chats'] == published['state']['ai_chats']
+
+            # Reject archived project and associated record modifications.
+            for key in ('projects', 'events', 'ai_chats'):
+                changed = copy.deepcopy(archived)
+                if key == 'projects':
+                    changed['state'][key][0]['title'] = 'Invalid edit'
+                elif key == 'events':
+                    changed['state'][key][-1]['title'] = 'Invalid edit'
+                else:
+                    changed['state'][key][-1]['title'] = 'Invalid edit'
+
+                assert req('/api/state', changed, 'PUT')[0] == 409
+
+            for key in ('sessions', 'experiments'):
+                assert (
+                    archived['state'][key]
+                    == published['state'][key]
+                )
+
+                changed = copy.deepcopy(archived)
+                changed['state'][key][-1]['name'] = 'Invalid edit'
+                assert req('/api/state', changed, 'PUT')[0] == 409
+
+                changed = copy.deepcopy(archived)
+                changed['state'][key][-1]['project'] = ''
+                assert req('/api/state', changed, 'PUT')[0] == 409
+
+                changed = copy.deepcopy(archived)
+                changed['state'][key].pop()
+                assert req('/api/state', changed, 'PUT')[0] == 409
+
+            print('PASS archived filming session and experiment preservation')
+
+            deleted = copy.deepcopy(archived)
+            deleted['state']['projects'] = []
+            assert req('/api/state', deleted, 'PUT')[0] == 409
+
+            # Archived Assistant requests must not reach the provider.
+            ask = {
+                'question': 'Modify archived production',
+                'mode': 'chat',
+                'consent': True,
+                'chatId': 'archive-chat',
+                'chatNew': False,
+                'projectId': 'p'
+            }
+
+            with patch.object(agent30, 'urlopen') as provider:
+                code, result = req('/api/ai/ask', ask)
+                assert code == 400, result
+                assert 'read-only' in result['error']
+                provider.assert_not_called()
+
+            # Simulated requests obey identical protections.
+            with patch.object(H.agent, 'simulate', True):
+                code, result = req('/api/ai/ask', ask)
+                assert code == 400, result
+                assert 'read-only' in result['error']
+
+            # Late responses cannot modify archived conversations.
+            try:
+                H.agent.save_chat(
+                    ask, 'Late question', 'chat',
+                    'Late response', False
+                )
+                raise AssertionError('Archived conversation was writable')
+            except agent30.AgentError as e:
+                assert 'read-only' in str(e)
+
+            assert req('/api/state')[1] == archived
+
+            # Unchanged archived records can accompany ordinary saves.
+            assert req('/api/state', archived, 'PUT')[0] == 200
+            _, archived = req('/api/state')
+
+            # Older backups cannot silently restore an archived project.
+            older = {
+                'version': archived['version'],
+                'state': copy.deepcopy(published['state'])
+            }
+
+            assert req('/api/state', older, 'PUT')[0] == 409
+            assert req('/api/state')[1] == archived
+
+            # Generate an actual local backup of the archived workspace.
+            backup.lock.acquire()
+            backup.run()
+
+            snapshots = [
+                json.loads(f.read_text())
+                for f in (path.parent/'backups').glob('*.json')
+            ]
+
+            matching = [
+                snapshot for snapshot in snapshots
+                if snapshot.get('state') == archived['state']
+            ]
+
+            assert matching, 'Archived workspace missing from backups'
+            snapshot = matching[0]
+
+            # Recover into a separate temporary database.
+            recovery_path = path.parent/'archive-recovery.sqlite3'
+            assert not recovery_path.exists()
+
+            server.init_db(recovery_path)
+            modules.set_password(
+                recovery_path, 'test-password-123'
+            )
+
+            original_path = H.db_path
+
+            try:
+                H.db_path = recovery_path
+
+                assert req('/api/login', {
+                    'password': 'test-password-123'
+                })[0] == 200
+
+                code, empty = req('/api/state')
+                assert code == 200
+                assert not empty['state']['projects']
+
+                recovery = {
+                    'version': empty['version'],
+                    'state': copy.deepcopy(snapshot['state'])
+                }
+
+                assert req('/api/state', recovery, 'PUT')[0] == 200
+
+                code, recovered = req('/api/state')
+                assert code == 200
+                assert recovered['state'] == archived['state']
+
+                assert recovered['state']['projects'][0]['archived']
+                assert recovered['state']['projects'][0]['id'] == 'p'
+
+                # Recovered archives retain their protection.
+                changed = copy.deepcopy(recovered)
+                changed['state']['projects'][0]['title'] = 'Invalid edit'
+
+                assert req('/api/state', changed, 'PUT')[0] == 409
+
+            finally:
+                H.db_path = original_path
+
+            assert req('/api/state')[1] == archived
+
+            print('PASS archived backup recovery, original IDs, associated records and archive protection')
+
+            restore = copy.deepcopy(archived)
+            restore['state']['projects'][0].pop('archived')
+            restore['state']['projects'][0].pop('archivedAt')
+
+            assert req('/api/state', restore, 'PUT')[0] == 409
+
+            restore['archiveAction'] = {
+                'projectId': 'p',
+                'action': 'restore'
+            }
+
+            assert req('/api/state', restore, 'PUT')[0] == 200
+
+            _, restored = req('/api/state')
+            assert restored['state'] == published['state']
+
+            print('PASS archive lifecycle, explicit intent, associated history, Assistant protection and restoration')
+
             assert req('/api/logout',{})[0]==200;assert req('/api/ai/status')[0]==401
 
         finally:

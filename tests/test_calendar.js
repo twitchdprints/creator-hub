@@ -43,7 +43,7 @@ const state = {
     sessions: [{id:'session', name:'Keep session'}]
 };
 
-const ctx = vm.createContext({
+const ctx = createCalendarTestContext({
     state,
     field: (label,name,value) => {
         if(name==='date') selectedDate=value;
@@ -220,7 +220,7 @@ vm.runInContext(
         ]
     };
 
-    const labelContext=vm.createContext({
+    const labelContext=createCalendarTestContext({
         state:labelState,
         esc:s=>String(s).replace(/</g,'&lt;')
     });
@@ -303,7 +303,7 @@ vm.runInContext(
 
     assert(start>=0 && end>start);
 
-    const context=vm.createContext({});
+    const context=createCalendarTestContext({});
     vm.runInContext(tools.slice(start,end),context);
 
     const palette=[
@@ -402,4 +402,29 @@ vm.runInContext(
     console.log(
         'PASS explicit calendar category and category transitions'
     );
+}
+
+
+function createCalendarTestContext(sandbox) {
+    const context = vm.createContext(sandbox);
+    const appSource = fs.readFileSync('static/app.js', 'utf8');
+
+    for (const [start, end] of [
+        [
+            'function projectIsArchived(',
+            'function projectArchiveDate('
+        ],
+        [
+            'function calendarEntryArchived(',
+            'function calendarProjectLabel('
+        ]
+    ]) {
+        const a = appSource.indexOf(start);
+        const b = appSource.indexOf(end, a);
+
+        assert(a >= 0 && b > a);
+        vm.runInContext(appSource.slice(a, b), context);
+    }
+
+    return context;
 }
