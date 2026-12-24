@@ -120,6 +120,11 @@ async function main() {
     await settle();
 
     assert.match(get('mode').textContent, /simulation/i);
+    assert.equal(
+        get('lastLabel').textContent,
+        'Example last successful backup'
+    );
+
     assert.equal(get('progress').value, 1);
     assert.equal(get('progress').max, 5);
     assert.match(get('bytes').textContent, /Example: 1.71 GiB/);
@@ -189,6 +194,183 @@ async function main() {
     assert.match(get('message').textContent, /stale/i);
 
     console.log('PASS stale telemetry');
+
+
+    const history = {
+        run_id: 'history-test',
+        result: 'completed',
+        finished_at: '2026-12-22T04:54:00Z',
+        bytes_copied: 4805030314,
+        duration_seconds: 3239,
+        folders_completed: 5,
+        folders_total: 5,
+        files_copied: 99,
+        files_failed: 0
+    };
+
+    response = {
+        simulated: false,
+        mode: 'live',
+        status: 'completed',
+        stale: false,
+        last_success_at: history.finished_at,
+        last_success_summary: history,
+        folders_total: 5,
+        folders_completed: 5,
+        bytes_reported: history.bytes_copied
+    };
+
+    await poll();
+
+    assert.equal(get('speedLabel').textContent, 'Data copied');
+    assert.equal(get('speed').textContent, '4.48 GiB');
+    assert.equal(get('etaLabel').textContent, 'Duration');
+    assert.equal(get('eta').textContent, '53m 59s');
+    assert.equal(get('files').textContent, '5/5');
+    assert.equal(get('folder').textContent, 'Successful');
+
+    assert.match(
+        get('metricsNote').textContent,
+        /Last successful backup statistics/
+    );
+
+    assert.match(
+        get('metricsNote').textContent,
+        /99 files copied/
+    );
+
+    assert.equal(get('transferArea').hidden, true);
+    assert.equal(get('transferNote').hidden, true);
+    assert.equal(get('progressArea').hidden, true);
+
+    console.log('PASS compact completed-state layout');
+    console.log('PASS adaptive historical metrics');
+
+    response.status = 'failed';
+    await poll();
+
+    assert.equal(get('status').textContent, 'Failed');
+    assert.equal(get('speed').textContent, '4.48 GiB');
+    assert.equal(get('folder').textContent, 'Successful');
+
+    assert.match(
+        get('metricsNote').textContent,
+        /Last successful backup statistics/
+    );
+
+    console.log('PASS failed run distinguished from history');
+
+    response.status = 'running';
+    response.current_folder = 'Videos';
+
+    response.folders = [
+        {
+            name: 'Pictures',
+            status: 'completed',
+            files_copied: 10
+        },
+        {
+            name: 'Videos',
+            status: 'running'
+        }
+    ];
+
+    response.activity = {
+        share_write_mbps: 10.9
+    };
+
+    await poll();
+
+    assert.equal(
+        get('speedLabel').textContent,
+        'NAS write speed'
+    );
+
+    assert.equal(get('speed').textContent, '10.9 Mbps');
+    assert.equal(get('eta').textContent, '--');
+    assert.equal(get('files').textContent, '10');
+    assert.equal(get('folder').textContent, 'Videos');
+
+    assert.equal(get('transferArea').hidden, false);
+
+    console.log('PASS live transfer counter restored');
+    console.log('PASS transition from history to live metrics');
+
+    response.status = 'unavailable';
+    response.stale = true;
+
+    await poll();
+
+    assert.equal(get('status').textContent, 'Unavailable');
+    assert.equal(get('speed').textContent, '4.48 GiB');
+    assert.match(get('message').textContent, /stale/i);
+
+    console.log('PASS stale activity retains labeled history');
+
+    response.last_success_at = '2026-12-23T04:54:00Z';
+
+    await poll();
+
+    assert.equal(get('speed').textContent, '--');
+    assert.equal(get('folder').textContent, '--');
+
+    console.log('PASS mismatched historical run rejected');
+
+    response.last_success_at = history.finished_at;
+    response.status = 'completed';
+    response.stale = false;
+
+    response.last_success_summary = {
+        ...history,
+        bytes_copied: 0,
+        duration_seconds: 0,
+        files_copied: 0
+    };
+
+    await poll();
+
+    assert.equal(get('speed').textContent, '0 B');
+    assert.equal(get('eta').textContent, '0m 0s');
+
+    console.log('PASS zero historical statistics preserved');
+
+    response.last_success_summary = {
+        ...history,
+        bytes_copied: null,
+        duration_seconds: null
+    };
+
+    await poll();
+
+    assert.equal(get('speed').textContent, '--');
+    assert.equal(get('eta').textContent, '--');
+
+    assert.equal(get('transferArea').hidden, false);
+
+    console.log('PASS fallback transfer information retained');
+    console.log('PASS missing historical metrics stay unknown');
+
+    response.last_success_summary = history;
+    response.simulated = true;
+
+    await poll();
+
+    assert.equal(get('speed').textContent, '--');
+    assert.equal(get('folder').textContent, '--');
+
+    console.log('PASS simulated history suppressed');
+
+    response.simulated = false;
+    response.history_error = true;
+
+    await poll();
+
+    assert.match(
+        get('metricsNote').textContent,
+        /History storage unavailable/
+    );
+
+    console.log('PASS history storage warning');
 
     offline = true;
     await poll();

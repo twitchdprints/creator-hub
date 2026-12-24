@@ -436,10 +436,12 @@ def main():
     Handler.config=read_config(Handler.db_path); Handler.secure_cookie=args.secure_cookie
     Handler.backup=BackupWorker(Handler.db_path,Handler.config)
     Handler.nas_backup=NasBackupMonitor(
+        history_path=args.data_dir / "nas-backup-history.json",
         enabled=socket.gethostname().split('.')[0]=='twitchd-nas',
         simulate=args.simulate_ai,
     )
     Handler.workstation_backup=WorkstationBackupMonitor(
+        history_path=args.data_dir / "workstation-backup-history.json",
         enabled=socket.gethostname().split('.')[0]=='twitchd-nas',
         simulate=args.simulate_ai,
     )

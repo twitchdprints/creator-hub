@@ -221,10 +221,51 @@ def validate_telemetry(data, device_id, folder_names, now=None):
     }
 
 
+
+# UI-005C: summarize validated terminal backup telemetry.
+def completed_run_summary(data):
+    if (
+        data.get("mode") != "live"
+        or data.get("simulated")
+        or data.get("stale")
+        or data.get("status") not in (
+            "completed", "warning", "failed", "interrupted"
+        )
+    ):
+        return None
+
+    started = timestamp(data["started_at"])
+    finished = timestamp(data["finished_at"])
+    folders = data["folders"]
+
+    def total(key):
+        values = [f.get(key) for f in folders]
+        if not values or any(v is None for v in values):
+            return None
+        return sum(values)
+
+    return {
+        "run_id": data["run_id"],
+        "result": data["status"],
+        "started_at": data["started_at"],
+        "finished_at": data["finished_at"],
+        "duration_seconds": int(
+            (finished - started).total_seconds()
+        ),
+        "bytes_copied": total("bytes_copied"),
+        "files_copied": total("files_copied"),
+        "files_failed": total("files_failed"),
+        "folders_completed": data["folders_completed"],
+        "folders_total": data["folders_total"],
+    }
+
+
 # UI-005: read-only telemetry collector.
 import json
 import os
 import stat
+import tempfile
+import threading
 from pathlib import Path
 from datetime import timedelta
 
@@ -247,10 +288,16 @@ MAX_STATUS_BYTES = 65536
 
 class WorkstationBackupMonitor:
     def __init__(self, enabled=False, simulate=False,
-                 path=STATUS_PATH):
+                 path=STATUS_PATH, history_path=None):
         self.enabled = enabled
         self.simulate = simulate
         self.path = Path(path)
+
+        self.history_path = (
+            Path(history_path)
+            if history_path is not None else None
+        )
+        self.history_lock = threading.Lock()
 
     def unavailable(self):
         return {
@@ -312,6 +359,127 @@ class WorkstationBackupMonitor:
             ],
         }
 
+
+    def with_history(self, result):
+        latest = completed_run_summary(result)
+        result["latest_run_summary"] = latest
+
+        current_success = (
+            latest if latest
+            and latest["result"] == "completed"
+            else None
+        )
+
+        result["last_success_summary"] = current_success
+        result["history_error"] = False
+
+        if (
+            not self.enabled
+            or self.simulate
+            or self.history_path is None
+        ):
+            return result
+
+        with self.history_lock:
+            saved = None
+            saved_summary = None
+
+            try:
+                with self.history_path.open("rb") as f:
+                    raw = f.read(MAX_STATUS_BYTES + 1)
+
+                require(len(raw) <= MAX_STATUS_BYTES)
+
+                stored = json.loads(raw.decode("utf-8"))
+
+                require(not stored.get("simulated"))
+
+                saved = validate_telemetry(
+                    stored, DEVICE_ID, FOLDERS
+                )
+
+                saved_summary = completed_run_summary(saved)
+
+                require(saved_summary is not None)
+                require(saved_summary["result"] == "completed")
+
+            except FileNotFoundError:
+                pass
+
+            except (OSError, ValueError, TypeError,
+                    AttributeError, OverflowError,
+                    RecursionError):
+                saved = None
+                saved_summary = None
+                result["history_error"] = True
+
+            if current_success:
+                newer = (
+                    saved_summary is None
+                    or current_success["finished_at"]
+                    > saved_summary["finished_at"]
+                )
+
+                corrected = (
+                    saved_summary is not None
+                    and current_success["run_id"]
+                    == saved_summary["run_id"]
+                    and current_success["finished_at"]
+                    == saved_summary["finished_at"]
+                    and current_success != saved_summary
+                )
+
+                if newer or corrected:
+                    temporary = None
+
+                    try:
+                        with tempfile.NamedTemporaryFile(
+                            mode="w",
+                            encoding="utf-8",
+                            dir=self.history_path.parent,
+                            prefix=".backup-history-",
+                            delete=False
+                        ) as f:
+                            temporary = Path(f.name)
+                            json.dump(result, f)
+                            f.flush()
+                            os.fsync(f.fileno())
+
+                        os.replace(
+                            temporary, self.history_path
+                        )
+
+                        result["history_error"] = False
+
+                    except (OSError, ValueError):
+                        result["history_error"] = True
+
+                    finally:
+                        if temporary is not None:
+                            try:
+                                temporary.unlink(
+                                    missing_ok=True
+                                )
+                            except OSError:
+                                pass
+
+                    saved_summary = current_success
+
+            reported = result.get("last_success_at")
+
+            # Never present an older recorded success
+            # as the latest known successful run.
+            if (
+                saved_summary is not None
+                and reported is not None
+                and reported != saved_summary["finished_at"]
+            ):
+                saved_summary = None
+
+            result["last_success_summary"] = saved_summary
+
+        return result
+
     def status(self):
         now = datetime.now(timezone.utc)
 
@@ -338,8 +506,8 @@ class WorkstationBackupMonitor:
                 data, DEVICE_ID, FOLDERS, now
             )
             result["simulated"] = self.simulate
-            return result
+            return self.with_history(result)
 
         except (OSError, ValueError, OverflowError,
                 RecursionError):
-            return self.unavailable()
+            return self.with_history(self.unavailable())
