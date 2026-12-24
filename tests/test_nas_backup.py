@@ -38,7 +38,18 @@ class NasBackupTests(unittest.TestCase):
     def test_simulation(self):
         x = NasBackupMonitor(simulate=True).status()
         self.assertTrue(x["simulated"])
+        self.assertEqual(x["state"], "idle")
+        self.assertIsNone(x["progress"])
+
+    def test_uploading_simulation(self):
+        x = NasBackupMonitor(
+            simulate=True,
+            simulation_state="uploading"
+        ).status()
+
+        self.assertTrue(x["simulated"])
         self.assertEqual(x["state"], "uploading")
+        self.assertIsNotNone(x["progress"])
 
     def test_disabled(self):
         x = NasBackupMonitor().status()
@@ -55,32 +66,117 @@ class NasBackupTests(unittest.TestCase):
             monitor.status()
             self.assertEqual(collect.call_count, 1)
 
+
     def test_running_service(self):
+        import time
+
+        invocation = "a" * 32
+        stamp = int(time.time() * 1000000)
+
         service = {
             "LoadState": "loaded",
             "ActiveState": "activating",
             "Result": "success",
+            "InvocationID": invocation,
         }
 
         timer = {
             "ActiveState": "active",
-            "NextElapseUSecRealtime": "Daily at 02:00",
+            "NextElapseUSecRealtime": "n/a",
+            "TimersCalendar":
+                "{ OnCalendar=*-*-* 02:00:00 }",
         }
+
+        def row(message, pid="100"):
+            return {
+                "_SYSTEMD_INVOCATION_ID": invocation,
+                "_PID": pid,
+                "__REALTIME_TIMESTAMP": str(stamp),
+                "MESSAGE": message,
+            }
+
+        rows = [
+            row("Backup started: test"),
+            row("Backing up: Video"),
+            row(
+                "2.753 GiB / 356.232 GiB, "
+                "1%, 4.498 MiB/s, "
+                "ETA 22h21m16s (xfr#4/1985)",
+                "353436"
+            ),
+        ]
 
         with patch(
             "nas_backup.properties",
             side_effect=[service, timer]
         ), patch(
-            "nas_backup.run_systemctl",
-            return_value=SimpleNamespace(
-                stdout=SAMPLE, returncode=3
-            )
-        ):
+            "nas_backup.read_backup_journal",
+            return_value=rows
+        ) as journal:
             x = NasBackupMonitor(enabled=True).status()
+
+        journal.assert_called_once_with(invocation)
 
         self.assertEqual(x["state"], "uploading")
         self.assertFalse(x["simulated"])
         self.assertEqual(x["progress"]["percent"], 0.77)
+        self.assertIn("Daily at 02:00", x["nextRun"])
+
+    def test_live_journal_protection(self):
+        from nas_backup import parse_live_journal
+
+        invocation = "a" * 32
+        now = 1797900000
+
+        def row(message, age=0, run=invocation):
+            return {
+                "_SYSTEMD_INVOCATION_ID": run,
+                "_PID": "123",
+                "__REALTIME_TIMESTAMP": str(
+                    (now - age) * 1000000
+                ),
+                "MESSAGE": message,
+            }
+
+        rows = [
+            row("Backup started: test"),
+            row("Backing up: Photography"),
+            row(
+                "1 GiB / 2 GiB, 50%, "
+                "1 MiB/s, ETA 5m (xfr#5/10)"
+            ),
+        ]
+
+        p = parse_live_journal(rows, invocation, now)
+
+        self.assertEqual(p["folder"], "Photography")
+        self.assertEqual(p["filesCompleted"], 5)
+
+        self.assertIsNone(
+            parse_live_journal(
+                rows, invocation, now + 151
+            )
+        )
+
+        self.assertIsNone(
+            parse_live_journal(
+                rows + [row("Backing up: 3D-Printing")],
+                invocation, now
+            )
+        )
+
+        self.assertIsNone(
+            parse_live_journal(
+                rows + [
+                    row("Backup completed successfully: test")
+                ],
+                invocation, now
+            )
+        )
+
+        self.assertIsNone(
+            parse_live_journal(rows, "b" * 32, now)
+        )
 
     def test_failed_service(self):
         with patch(
@@ -176,7 +272,7 @@ class NasBackupTests(unittest.TestCase):
                 data = json.loads(body)
 
                 self.assertTrue(data["simulated"])
-                self.assertEqual(data["state"], "uploading")
+                self.assertEqual(data["state"], "idle")
                 self.assertNotIn(b"/home/", body)
                 self.assertNotIn(b"token", body)
 

@@ -1076,7 +1076,7 @@ function mountWorkstationBackupMonitor(parent) {
         <div class="backup-activity">
         <div class="workstation-transfer"
              data-ws="transferArea" hidden>
-            <small class="muted">Reported data copied</small>
+            <small class="muted" data-ws="transferLabel">Reported data copied</small>
             <strong data-ws="bytes">--</strong>
 
         </div>
@@ -1094,27 +1094,29 @@ function mountWorkstationBackupMonitor(parent) {
             <small class="muted" data-ws="transferNote" hidden>Updated as folder summaries become available.</small>
             <small class="muted"
                    data-ws="activityNote" hidden></small>
+            <small class="muted"
+                   data-ws="metricsNote" hidden></small>
         </div>
 
         <div class="mini-metrics backup-metric-cubes">
-            <div title="Write throughput on the NAS share">
-                NAS write speed
+            <div>
+                <span data-ws="speedLabel">NAS write speed</span>
                 <strong data-ws="speed">--</strong>
             </div>
-            <div>Time remaining
+            <div><span data-ws="etaLabel">Time remaining</span>
                 <strong data-ws="eta">--</strong>
             </div>
-            <div>Files transferred
+            <div><span data-ws="filesLabel">Files transferred</span>
                 <strong data-ws="files">--</strong>
             </div>
-            <div>Current folder
+            <div><span data-ws="folderLabel">Current folder</span>
                 <strong data-ws="folder">--</strong>
             </div>
         </div>
 
         <div class="nas-backup-details">
             <div>
-                <span>Last successful live backup</span>
+                <span data-ws="lastLabel">Last successful live backup</span>
                 <strong data-ws="last">Not available</strong>
             </div>
             <div>
@@ -1164,6 +1166,148 @@ function mountWorkstationBackupMonitor(parent) {
             : 'Not available';
     }
 
+
+    function setMetrics(names, values) {
+        const keys = ['speed', 'eta', 'files', 'folder'];
+
+        keys.forEach((key, i) => {
+            put(key + 'Label', names[i]);
+            put(key, values[i]);
+
+            el(key + 'Label').title =
+                key === 'speed' &&
+                names[i] === 'NAS write speed'
+                    ? 'Write throughput on the NAS share'
+                    : '';
+        });
+    }
+
+    const historicalLabels = [
+        'Data copied', 'Duration', 'Folders', 'Result'
+    ];
+
+    const liveLabels = [
+        'NAS write speed', 'Time remaining',
+        'Files reported copied', 'Current folder'
+    ];
+
+    function validCount(value) {
+        return Number.isSafeInteger(value) && value >= 0;
+    }
+
+    function metricBytes(value) {
+        if (!validCount(value)) return '--';
+
+        const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
+        let size = value;
+        let unit = 0;
+
+        while (size >= 1024 && unit < units.length - 1) {
+            size /= 1024;
+            unit++;
+        }
+
+        return size.toFixed(unit ? 2 : 0) + ' ' + units[unit];
+    }
+
+    function metricDuration(value) {
+        if (!validCount(value)) return '--';
+
+        const hours = Math.floor(value / 3600);
+        const minutes = Math.floor(value / 60) % 60;
+        const seconds = value % 60;
+
+        return (hours ? hours + 'h ' : '') +
+            minutes + 'm ' + seconds + 's';
+    }
+
+    function successSummary(x) {
+        const h = x.last_success_summary;
+
+        if (x.simulated || x.mode === 'simulation' ||
+            !h || h.result !== 'completed' ||
+            !Number.isFinite(Date.parse(h.finished_at))) {
+            return null;
+        }
+
+        if (x.last_success_at &&
+            Date.parse(x.last_success_at) !==
+            Date.parse(h.finished_at)) {
+            return null;
+        }
+
+        return h;
+    }
+
+    function renderMetrics(x, activity) {
+        const running = x.status === 'running' && !x.stale;
+        let note = '';
+
+        if (running) {
+            const rows = Array.isArray(x.folders)
+                ? x.folders.filter(f =>
+                    ['completed', 'warning', 'failed']
+                        .includes(f.status))
+                : [];
+
+            const files = rows.length &&
+                rows.every(f => validCount(f.files_copied)) &&
+                !x.simulated && x.mode === 'live'
+                    ? rows.reduce((n, f) => n + f.files_copied, 0)
+                    : null;
+
+            setMetrics(liveLabels, [
+                activity.speed,
+                '--',
+                validCount(files) ? files.toLocaleString() : '--',
+                x.current_folder || '--'
+            ]);
+
+            note = x.simulated
+                ? 'Example live activity'
+                : 'Current run - reported activity';
+
+        } else {
+            const h = successSummary(x);
+
+            const folders = h &&
+                validCount(h.folders_completed) &&
+                validCount(h.folders_total) &&
+                h.folders_total > 0 &&
+                h.folders_completed <= h.folders_total
+                    ? h.folders_completed + '/' + h.folders_total
+                    : '--';
+
+            setMetrics(historicalLabels, [
+                h ? metricBytes(h.bytes_copied) : '--',
+                h ? metricDuration(h.duration_seconds) : '--',
+                folders,
+                h ? 'Successful' : '--'
+            ]);
+
+            note = h
+                ? 'Last successful backup statistics'
+                : 'Last successful backup statistics unavailable';
+
+            if (h && validCount(h.files_copied)) {
+                note += ' | ' +
+                    h.files_copied.toLocaleString() + ' files copied';
+            }
+
+            if (h && validCount(h.files_failed)) {
+                note += ' | ' +
+                    h.files_failed.toLocaleString() + ' failed';
+            }
+        }
+
+        if (x.history_error) {
+            note += ' | History storage unavailable';
+        }
+
+        put('metricsNote', note);
+        el('metricsNote').hidden = false;
+    }
+
     function unavailable(message) {
         put('mode', 'Read-only backup monitoring');
         put('status', 'Unavailable');
@@ -1174,9 +1318,9 @@ function mountWorkstationBackupMonitor(parent) {
         put('heartbeat', '');
         put('activityNote', '');
         el('activityNote').hidden = true;
-        for (const key of ['speed', 'eta', 'files', 'folder']) {
-            put(key, '--');
-        }
+        setMetrics(historicalLabels, ['--', '--', '--', '--']);
+        put('metricsNote', 'Backup statistics unavailable');
+        el('metricsNote').hidden = false;
         el('transferArea').hidden = true;
         el('transferNote').hidden = true;
         el('progressArea').hidden = true;
@@ -1303,7 +1447,24 @@ function mountWorkstationBackupMonitor(parent) {
             ? 'Simulation: ' + message
             : message);
 
-        put('last', formatDate(x.last_success_at));
+
+        put('lastLabel', x.simulated
+            ? 'Example last successful backup'
+            : 'Last successful live backup');
+
+        const history = successSummary(x);
+
+        const compactCompleted =
+            x.status === 'completed' &&
+            history &&
+            Number.isSafeInteger(history.bytes_copied) &&
+            history.bytes_copied >= 0 &&
+            Number.isInteger(history.folders_completed) &&
+            Number.isInteger(history.folders_total) &&
+            history.folders_total > 0 &&
+            history.folders_completed === history.folders_total;
+        put('last', formatDate(x.last_success_at ||
+            (history && history.finished_at)));
         put('next', formatDate(x.next_scheduled_at));
 
         put('heartbeat', x.heartbeat_at
@@ -1312,15 +1473,14 @@ function mountWorkstationBackupMonitor(parent) {
 
         const activity = activityPresentation(x);
 
-        put('speed', activity.speed);
         put('activityNote', activity.note);
-
         el('activityNote').hidden = !activity.note;
-        put('eta', '--');
-        put('files', '--');
-        put('folder',
-            x.status === 'running' && x.current_folder
-                ? x.current_folder : '--');
+
+        renderMetrics(x, activity);
+
+        put('transferLabel', x.status === 'running'
+            ? 'Reported data copied'
+            : 'Latest run - reported data copied');
 
         const bytes = x.bytes_reported;
 
@@ -1329,8 +1489,8 @@ function mountWorkstationBackupMonitor(parent) {
             x.mode !== 'simulation' &&
             x.status !== 'unavailable';
 
-        el('transferArea').hidden = !hasBytes;
-        el('transferNote').hidden = !hasBytes;
+        el('transferArea').hidden = !hasBytes || !!compactCompleted;
+        el('transferNote').hidden = !hasBytes || !!compactCompleted;
 
         if (hasBytes) {
             const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
@@ -1357,7 +1517,7 @@ function mountWorkstationBackupMonitor(parent) {
             x.folders_completed >= 0 &&
             x.folders_completed <= x.folders_total;
 
-        el('progressArea').hidden = !validProgress;
+        el('progressArea').hidden = !validProgress || !!compactCompleted;
 
         if (validProgress) {
             el('progress').max = x.folders_total;
@@ -1521,21 +1681,25 @@ function mountNasBackupMonitor(show) {
 
 
         <div class="mini-metrics backup-metric-cubes">
-            <div>Transfer speed
+            <div><span data-nas="speedLabel">Transfer speed</span>
                 <strong data-nas="speed">--</strong>
             </div>
-            <div>Time remaining
+            <div><span data-nas="etaLabel">Time remaining</span>
                 <strong data-nas="eta">--</strong>
             </div>
-            <div>Files transferred
+            <div><span data-nas="filesLabel">Files transferred</span>
                 <strong data-nas="files">--</strong>
             </div>
-            <div>Current folder
+            <div><span data-nas="folderLabel">Current folder</span>
                 <strong data-nas="folder">--</strong>
             </div>
         </div>
 
         <div class="nas-backup-details">
+            <div>
+                <small class="muted"
+                       data-nas="metricsNote"></small>
+            </div>
             <div>
                 <span>Last observed successful backup</span>
                 <strong data-nas="last">Not available</strong>
@@ -1608,11 +1772,139 @@ function mountNasBackupMonitor(show) {
         if (controller) controller.abort();
     };
 
+
+    const liveLabels = [
+        'Transfer speed', 'Time remaining',
+        'Files transferred', 'Current folder'
+    ];
+
+    const historyLabels = [
+        'Data copied', 'Duration', 'Folders', 'Result'
+    ];
+
+    function setNasMetrics(names, values) {
+        ['speed', 'eta', 'files', 'folder']
+            .forEach((key, i) => {
+                put(key + 'Label', names[i]);
+                put(key, values[i]);
+            });
+    }
+
+    function validCount(n) {
+        return Number.isSafeInteger(n) && n >= 0;
+    }
+
+    function formatDuration(n) {
+        if (!validCount(n)) return '--';
+
+        const hours = Math.floor(n / 3600);
+        const minutes = Math.floor(n / 60) % 60;
+        const seconds = n % 60;
+
+        return (hours ? hours + 'h ' : '') +
+            minutes + 'm' +
+            (seconds ? ' ' + seconds + 's' : '');
+    }
+
+    function renderNasMetrics(x) {
+        const running = ['running', 'uploading']
+            .includes(x.state);
+
+        let note = '';
+
+        if (running) {
+            const p = x.progress || {};
+
+            const files = validCount(p.filesCompleted) &&
+                validCount(p.filesTotal) &&
+                p.filesCompleted <= p.filesTotal
+                    ? p.filesCompleted.toLocaleString() +
+                      '/' + p.filesTotal.toLocaleString()
+                    : '--';
+
+            setNasMetrics(liveLabels, [
+                Number.isFinite(p.speedMbps) &&
+                    p.speedMbps >= 0
+                        ? p.speedMbps.toFixed(1) + ' Mbps'
+                        : '--',
+                p.eta && p.eta !== '-' ? p.eta : '--',
+                files,
+                p.folder || '--'
+            ]);
+
+            note = x.simulated
+                ? 'Example live transfer statistics'
+                : 'Current folder transfer statistics';
+
+            if (x.liveJournalError) {
+                note += ' | Live statistics unavailable';
+            }
+
+        } else {
+            const candidate = x.lastSuccessSummary;
+
+            const h = !x.simulated && !x.historyOutdated &&
+                candidate &&
+                candidate.result === 'completed' &&
+                candidate.source === 'journal' &&
+                Number.isFinite(
+                    Date.parse(candidate.finishedAt)
+                )
+                    ? candidate : null;
+
+            const folders = h &&
+                validCount(h.foldersCompleted) &&
+                validCount(h.foldersTotal) &&
+                h.foldersTotal > 0 &&
+                h.foldersCompleted <= h.foldersTotal
+                    ? h.foldersCompleted + '/' + h.foldersTotal
+                    : '--';
+
+            setNasMetrics(historyLabels, [
+                h && validCount(h.bytesCopied)
+                    ? '≈ ' + formatBytes(h.bytesCopied)
+                    : '--',
+                h ? formatDuration(h.durationSeconds) : '--',
+                folders,
+                h ? 'Successful' : '--'
+            ]);
+
+            note = h
+                ? 'Last journal-verified success: ' +
+                    new Date(h.finishedAt).toLocaleString()
+                : 'Historical statistics unavailable';
+
+            if (h && validCount(h.filesCopied)) {
+                note += ' | ' +
+                    h.filesCopied.toLocaleString() +
+                    ' files copied';
+            } else if (h) {
+                note += ' | Final file count unavailable';
+            }
+        }
+
+        if (x.historyOutdated) {
+            note += ' | Newer successful backup reported; ' +
+                'statistics not yet verified';
+        }
+
+        if (x.historyError) {
+            note += ' | History storage unavailable';
+        }
+
+        if (x.journalError) {
+            note += ' | Journal unavailable';
+        }
+
+        put('metricsNote', note);
+    }
+
     function unavailable(message) {
         el('progressArea').hidden = true;
-        for (const key of ['speed', 'eta', 'files', 'folder']) {
-            put(key, '--');
-        }
+        setNasMetrics(
+            historyLabels, ['--', '--', '--', '--']
+        );
+        put('metricsNote', 'Backup statistics unavailable');
         el('status').dataset.state = 'unavailable';
         put('status', 'Unavailable');
         put('message', message);
@@ -1627,7 +1919,7 @@ function mountNasBackupMonitor(show) {
         controller = new AbortController();
 
         const timeout = setTimeout(
-            () => controller.abort(), 8000
+            () => controller.abort(), 20000
         );
 
         try {
@@ -1684,19 +1976,22 @@ function mountNasBackupMonitor(show) {
 
             put('message', messages[x.state] || messages.unavailable);
 
-            const p = x.progress;
+            const p = ['running', 'uploading']
+                .includes(x.state) ? x.progress : null;
 
-            el('progressArea').hidden = !p;
-            if (!p) {
-                for (const key of ['speed', 'eta', 'files', 'folder']) {
-                    put(key, '--');
-                }
-            }
+            const validProgress = p &&
+                Number.isFinite(p.percent) &&
+                p.percent >= 0 && p.percent <= 100 &&
+                Number.isFinite(p.totalBytes) &&
+                p.totalBytes > 0 &&
+                Number.isFinite(p.transferredBytes) &&
+                p.transferredBytes >= 0;
 
-            if (p) {
-                const percent = Math.min(
-                    100, Math.max(0, Number(p.percent) || 0)
-                );
+            el('progressArea').hidden = !validProgress;
+            renderNasMetrics(x);
+
+            if (validProgress) {
+                const percent = p.percent;
 
                 put('total',
                     formatBytes(p.transferredBytes) +
@@ -1708,21 +2003,7 @@ function mountNasBackupMonitor(show) {
                     percent.toFixed(2) +
                     '% transferred in current folder');
 
-                put('speed', Number.isFinite(p.speedMbps)
-                    ? p.speedMbps.toFixed(1) + ' Mbps'
-                    : '--');
 
-                put('eta', p.eta && p.eta !== '-'
-                    ? p.eta : 'Calculating');
-
-                put('files',
-                    Number.isFinite(p.filesCompleted) &&
-                    Number.isFinite(p.filesTotal)
-                    ? p.filesCompleted.toLocaleString() +
-                      ' / ' + p.filesTotal.toLocaleString()
-                    : '--');
-
-                put('folder', p.folder || '--');
             }
 
             put('updated', Number.isFinite(x.updatedAt)

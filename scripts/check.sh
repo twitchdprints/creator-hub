@@ -24,6 +24,8 @@ PYTHONPATH=. python3 tests/test_project_assistant.py
 node tests/test_project_assistant_ui.js
 
 PYTHONPATH=. python3 tests/test_nas_backup.py
+PYTHONPATH=. python3 tests/test_nas_history.py
+node tests/test_nas_backup_ui.js
 
 node tests/test_equipment_investment.js
 
@@ -33,6 +35,7 @@ node tests/test_project_archive_ui.js
 node tests/test_overview_refresh.js
 
 PYTHONPATH=. python3 tests/test_workstation_backup.py
+PYTHONPATH=. python3 tests/test_workstation_history.py
 
 PYTHONPATH=. python3 tests/test_workstation_collector.py
 
