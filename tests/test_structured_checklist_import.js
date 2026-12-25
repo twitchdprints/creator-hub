@@ -39,6 +39,7 @@ function loadFunction(name) {
 }
 
 for (const name of [
+    'ai32NormalizeMarkers',
     'ai32Incomplete',
     'ai31Cells',
     'ai31Separator',
@@ -216,5 +217,186 @@ assert.deepEqual(
 );
 
 console.log('PASS: Windows line endings and blank lines');
+
+
+// Exact saved production response, December 25, 2026.
+const exactProductionResponse = fs.readFileSync(
+    'tests/fixtures/unbound-live-checklist-response.txt',
+    'utf8'
+);
+
+assert.equal(exactProductionResponse.length, 2034);
+
+assert.equal(
+    ctx.ai32Incomplete(exactProductionResponse),
+    false
+);
+
+const exactItems = extract(exactProductionResponse);
+
+console.log('Exact production fixture expected: 3');
+console.log('Exact production fixture detected:', exactItems.length);
+
+assert.deepEqual(
+    exactItems,
+    expected,
+    'Exact production response checklist extraction failed'
+);
+
+console.log('PASS: Exact production response recovered');
+
+// An inline opening marker must not bypass truncation protection.
+const incompleteInline =
+    exactProductionResponse.slice(0, -'[[END]]'.length);
+
+assert.equal(ctx.ai32Incomplete(incompleteInline), true);
+assert.deepEqual(extract(incompleteInline), []);
+
+console.log('PASS: Inline marker truncation protection');
+
+
+// All six supported opening markers.
+for (const marker of [
+    'TITLE',
+    'DESCRIPTION',
+    'SHOTS',
+    'SHOTCARDS',
+    'CHECKLIST',
+    'CALENDAR'
+]) {
+    const original = [
+        '### Section [[' + marker + ']]  ',
+        'Example content',
+        '[[END]]'
+    ].join('\n');
+
+    const normalized = ctx.ai32NormalizeMarkers(original);
+
+    assert.equal(
+        normalized,
+        [
+            '### Section',
+            '[[' + marker + ']]',
+            'Example content',
+            '[[END]]'
+        ].join('\n')
+    );
+
+    assert.equal(ctx.ai32Incomplete(original), false);
+
+    assert.deepEqual(
+        Array.from(ctx.ai33Block(normalized, marker)),
+        ['Example content']
+    );
+
+    assert.equal(
+        ctx.ai32Incomplete(
+            original.slice(0, -'[[END]]'.length)
+        ),
+        true
+    );
+
+    assert.equal(
+        ctx.ai32NormalizeMarkers(normalized),
+        normalized
+    );
+}
+
+console.log('PASS: All six structured markers normalized');
+
+// Fenced examples must not become importable tasks.
+for (const fence of ['```', '~~~']) {
+    const example = [
+        fence + 'markdown',
+        '### Example [[CHECKLIST]]',
+        'Do not import this example',
+        '[[END]]',
+        fence
+    ].join('\n');
+
+    assert.equal(
+        ctx.ai32NormalizeMarkers(example),
+        example
+    );
+
+    assert.deepEqual(extract(example), []);
+    assert.deepEqual(extract(example, true), []);
+
+    assert.deepEqual(
+        extract(example + '\n' + exactProductionResponse),
+        expected
+    );
+}
+
+console.log('PASS: Fenced examples excluded');
+
+// References to markers in ordinary prose are not blocks.
+const prose = 'Use [[CHECKLIST]] to begin a checklist.';
+
+assert.equal(ctx.ai32NormalizeMarkers(prose), prose);
+assert.equal(ctx.ai32Incomplete(prose), false);
+assert.deepEqual(extract(prose), []);
+
+console.log('PASS: Ordinary prose preserved');
+
+// Nested opening markers remain invalid.
+const nested = [
+    '### Checklist [[CHECKLIST]]',
+    'Charge battery',
+    '### Shots [[SHOTCARDS]]',
+    'Example shot',
+    '[[END]]'
+].join('\n');
+
+assert.equal(ctx.ai32Incomplete(nested), true);
+assert.deepEqual(extract(nested), []);
+assert.deepEqual(extract(nested, true), []);
+
+console.log('PASS: Nested structured blocks rejected');
+
+// Explicit incomplete-response warnings remain effective.
+assert.equal(
+    ctx.ai32Incomplete(
+        exactProductionResponse +
+        '\n[Response reached output limit.]'
+    ),
+    true
+);
+
+console.log('PASS: Provider truncation protection preserved');
+
+// Explicitly empty inline checklist.
+assert.deepEqual(
+    extract([
+        '### Filming checklist',
+        '- Unrelated task',
+        '### Production Checklist [[CHECKLIST]]',
+        '[[END]]'
+    ].join('\n')),
+    []
+);
+
+console.log('PASS: Empty inline checklist respected');
+
+// Exact response with Windows line endings.
+assert.deepEqual(
+    extract(exactProductionResponse.replace(/\n/g, '\r\n')),
+    expected
+);
+
+console.log('PASS: Inline markers with Windows line endings');
+
+// Original response remains byte-for-byte unchanged.
+const digest = require('node:crypto')
+    .createHash('sha256')
+    .update(exactProductionResponse, 'utf8')
+    .digest('hex');
+
+assert.equal(
+    digest,
+    '5de4582d87aff0648d44dc8dba4f2eabca532f4dc96b5f7312b9dc09edf15767'
+);
+
+console.log('PASS: Original production fixture preserved');
 
 console.log('=== STRUCTURED CHECKLIST TESTS PASSED ===');

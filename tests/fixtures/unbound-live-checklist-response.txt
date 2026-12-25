@@ -1,0 +1,30 @@
+Here is a short cinematic production plan for the opening sequence of your Unbound development video, respecting your dark, minimalist, faceless style with seated or stationary setups, using your Canon EOS R50 V and Sigma 18–50mm f/2.8 lens.
+
+---
+
+### Recommended Camera Settings
+- Resolution: 4K
+- Frame Rate: 23.98 fps (cinematic)
+- Shutter Speed: 1/50
+- Aperture: f/2.8 to f/4 (for shallow depth and low-light)
+- ISO: 800-1600 (depending on available light)
+- Color Profile: C-Log3 (flat profile for grading)
+- White Balance: Custom, warm to neutral depending on lighting
+
+---
+
+### Cinematic Shot Cards
+
+[[SHOTCARDS]]  
+Dark minimalist close-up of hands typing or sketching in low light, shallow focus, no face shown | 50mm | 23.98 | 1/50 | f/2.8 | soft directional key light from side | stationary tripod | 6s | Canon EOS R50 V | Sigma 18–50mm f/2.8 | 4K | 800 | daylight/custom | C-Log3 | manual focus | optical stabilization on | landscape | Cinematic B-Roll |  |  
+Low angled wide shot showing workspace with blurred edges, muted blacks, faceless silhouette seated at desk | 24mm | 23.98 | 1/50 | f/4 | dim fill lights, subtle practical lights in background | static tripod | 8s | Canon EOS R50 V | Sigma 18–50mm f/2.8 | 4K | 800 | custom warm | C-Log3 | autofocus | optical stabilization on | landscape | Cinematic B-Roll |  |  
+Close-up of key development tools or device detail, moody shadow play, minimal reflections | 35mm | 23.98 | 1/50 | f/2.8 | focused spot light, dark ambient | slow slider or static on tripod | 7s | Canon EOS R50 V | Sigma 18–50mm f/2.8 | 4K | 800 | custom warm | C-Log3 | manual focus | optical stabilization on | landscape | Cinematic B-Roll |  |  
+[[END]]
+
+---
+
+### Production Checklist [[CHECKLIST]]  
+Set up dark background to maintain minimalist style, minimize visual distractions  
+Ensure lighting is soft, directional with strong shadows for mood, avoid harsh or frontal lights  
+Use stationary tripod setups for stable, smooth shots, avoid handheld movement to maintain calm tone  
+[[END]]

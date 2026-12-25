@@ -6,8 +6,11 @@ let ai32Id='',ai32Draft='',ai32Search='',ai32Unsaved=false,ai32Status=null;
 
 // P0-001: protect project imports from incomplete responses.
 function ai32Incomplete(source) {
+  if (/^[ \t]*\[Response reached output limit\.\][ \t\r]*$/im.test(String(source || '')))
+    return true;
+
   let open = false;
-  for (const raw of String(source || '').split(/\r?\n/)) {
+  for (const raw of ai32NormalizeMarkers(source, true).split('\n')) {
     const line = raw.trim();
     if (/^\[Response reached output limit\.\]$/i.test(line))
       return true;
@@ -19,6 +22,46 @@ function ai32Incomplete(source) {
     }
   }
   return open;
+}
+
+function ai32NormalizeMarkers(source, omitFences = false) {
+    const result = [];
+    let fence = null;
+
+    for (const raw of String(source || '').split(/\r?\n/)) {
+        const line = raw.trim();
+        const match = line.match(/^(`{3,}|~{3,})(.*)$/);
+
+        if (fence) {
+            if (match &&
+                match[1][0] === fence[0] &&
+                match[1].length >= fence.length &&
+                !match[2].trim()) {
+                fence = null;
+            }
+
+            result.push(omitFences ? '' : raw);
+            continue;
+        }
+
+        if (match) {
+            fence = match[1];
+            result.push(omitFences ? '' : raw);
+            continue;
+        }
+
+        const heading = raw.match(
+            /^([ \t]*#{1,6}[ \t]+.+?)[ \t]+(\[\[(?:TITLE|DESCRIPTION|SHOTS|SHOTCARDS|CHECKLIST|CALENDAR)\]\])[ \t]*$/i
+        );
+
+        if (heading) {
+            result.push(heading[1], heading[2]);
+        } else {
+            result.push(raw);
+        }
+    }
+
+    return result.join('\n');
 }
 
 function ai32CleanAnswer(source) {
@@ -1129,6 +1172,7 @@ function ai36PlanDraft(source, today = ai36LocalDate()) {
     if (ai32Incomplete(source))
         throw Error(ai32ImportWarning());
 
+    source = ai32NormalizeMarkers(source);
     const clean = ai36WithoutFences(source);
     const metadata = ai36MarkdownMetadata(source);
     const diagnostics = [];
@@ -1500,8 +1544,11 @@ function ai35Table(source,onRow=null){const lines=ai31Lines(source),out=[];let s
 function ai35PresetTools(prefix,previous=null){const presets=state.presets||[];return `<div class="ai35-preset-tools"><label for="${prefix}-preset">Apply a saved camera preset</label><select id="${prefix}-preset"><option value="">Choose preset…</option>${presets.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select><button type="button" class="btn ghost small" id="${prefix}-apply">Apply preset</button>${previous?`<button type="button" class="btn ghost small" id="${prefix}-previous">Copy settings from previous shot</button>`:''}<p class="muted small-text">Applies nonempty technical settings to this draft only. Lighting, movement and clip duration stay unchanged.</p></div>`;}
 function ai35BindPreset(prefix,inputName,previous=null){const assign=values=>{for(const k of ai35Technical){const el=$('#f-'+inputName+k);if(el&&typeof values[k]==='string'&&values[k].trim())el.value=values[k].slice(0,250);}};const apply=$('#'+prefix+'-apply');if(apply)apply.onclick=()=>{if(saving)return;const p=(state.presets||[]).find(x=>x.id===$('#'+prefix+'-preset').value);if(!p){ai34ModalMessage('Choose a saved camera preset.');return;}if(!confirm('Apply nonempty preset settings to this draft, replacing matching fields?'))return;const values={...p,body:p.camera,preset:p.name};assign(values);ai34ModalMessage('Preset applied to draft. Save to keep it.',false);};const prev=$('#'+prefix+'-previous');if(prev)prev.onclick=()=>{if(saving)return;if(!previous?.camera||!ai35Technical.some(k=>previous.camera[k])){ai34ModalMessage('Previous shot has no technical settings.');return;}if(confirm('Copy nonempty technical settings from the previous shot into this draft?')){assign(previous.camera);ai34ModalMessage('Previous settings copied to draft.',false);}};}
 function ai35ApprovalRows(source,kind,manual){
+    if(ai32Incomplete(source))return [];
+
+    source = ai32NormalizeMarkers(source, true);
+
     if(kind==='checklist'){
-        if(ai32Incomplete(source))return [];
 
         const checks=ai36StructuredChecklist(source);
 
