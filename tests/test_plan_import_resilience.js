@@ -382,6 +382,130 @@ assert.equal(completeDraft.incompleteSettings, 7);
 
 console.log('PASS: Complete real-world draft recovered');
 
+// Exact live production response from December 25, 2026.
+const exactLiveResponse = fs.readFileSync(
+    'tests/fixtures/unbound-live-checklist-response.txt',
+    'utf8'
+);
+
+const exactLiveChecks = [
+    'Set up dark background to maintain minimalist style, minimize visual distractions',
+    'Ensure lighting is soft, directional with strong shadows for mood, avoid harsh or frontal lights',
+    'Use stationary tripod setups for stable, smooth shots, avoid handheld movement to maintain calm tone'
+];
+
+const exactLiveDraft = ctx.ai36PlanDraft(
+    exactLiveResponse, '2026-12-25'
+);
+
+assert.equal(exactLiveDraft.shots.length, 3);
+assert.equal(exactLiveDraft.checks.length, 3);
+assert.equal(exactLiveDraft.events.length, 0);
+
+assert.deepEqual(
+    Array.from(exactLiveDraft.checks),
+    exactLiveChecks
+);
+
+assert.deepEqual(
+    Array.from(exactLiveDraft.shots),
+    Array.from(ctx.ai33Block(exactLiveResponse, 'SHOTCARDS'))
+);
+
+console.log('PASS: Exact production plan contains 3 shots, 3 checklist items and 0 events');
+
+// Load the actual individual task approval parser.
+vm.runInContext(
+    calendarSection(
+        'function ai35ApprovalRows(',
+        'function ai35Row('
+    ),
+    ctx
+);
+
+const exactApprovedShots = ctx.ai35ApprovalRows(
+    exactLiveResponse, 'shots', false
+);
+
+const exactApprovedChecks = ctx.ai35ApprovalRows(
+    exactLiveResponse, 'checklist', false
+);
+
+assert.equal(exactApprovedShots.length, 3);
+
+assert.deepEqual(
+    Array.from(exactApprovedChecks, item => item.text),
+    exactLiveChecks
+);
+
+const expectedFocals = ['50mm', '24mm', '35mm'];
+const expectedDurations = ['6s', '8s', '7s'];
+
+for (let i = 0; i < 3; i++) {
+    const shot = exactApprovedShots[i];
+
+    assert.ok(!shot.invalid);
+    assert.ok(shot.text);
+    assert.equal(shot.camera.body, 'Canon EOS R50 V');
+    assert.equal(shot.camera.lens, 'Sigma 18–50mm f/2.8');
+    assert.equal(shot.camera.focal, expectedFocals[i]);
+    assert.equal(shot.camera.duration, expectedDurations[i]);
+    assert.equal(shot.camera.shutter, '1/50');
+    assert.equal(shot.camera.iso, '800');
+    assert.equal(shot.camera.profile, 'C-Log3');
+}
+
+console.log('PASS: Exact shot settings preserved');
+console.log('PASS: Both import workflows agree');
+
+// Reject incomplete inline blocks through both workflows.
+const exactTruncated = exactLiveResponse.slice(
+    0, -'[[END]]'.length
+);
+
+assert.throws(
+    () => ctx.ai36PlanDraft(exactTruncated, '2026-12-25'),
+    /Incomplete response/
+);
+
+for (const kind of ['shots', 'checklist']) {
+    for (const manual of [false, true]) {
+        assert.equal(
+            ctx.ai35ApprovalRows(
+                exactTruncated, kind, manual
+            ).length,
+            0
+        );
+    }
+}
+
+console.log('PASS: Incomplete exact response blocked in both workflows');
+
+// Ensure fenced examples cannot contribute extra tasks.
+const exactFencedExample = [
+    '```markdown',
+    '### Example [[CHECKLIST]]',
+    'Do not import this example',
+    '[[END]]',
+    '```',
+    exactLiveResponse
+].join('\n');
+
+const exactFencedDraft = ctx.ai36PlanDraft(
+    exactFencedExample, '2026-12-25'
+);
+
+assert.equal(exactFencedDraft.shots.length, 3);
+assert.equal(exactFencedDraft.events.length, 0);
+
+assert.deepEqual(
+    Array.from(exactFencedDraft.checks),
+    exactLiveChecks
+);
+
+console.log('PASS: Fenced examples excluded from exact production plan');
+
+
 assert.equal(
     completeDraft.diagnostics.find(
         x => x.field === 'Project title'
