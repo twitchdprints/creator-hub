@@ -156,6 +156,34 @@ function aiProjectRestore(r){
     }catch{}
 }
 
+// WF-001: the main Assistant route opens General conversations.
+function aiProjectRoute(r){
+    if(r!=='ai'||!aiProjectScope)return true;
+
+    if(aiProjectSwitch('')){
+        aiProjectOpen=false;
+        aiProjectRemember('');
+        return true;
+    }
+
+    // Preserve an active request or an unsaved response
+    // when the user declines to leave the project.
+    const id=aiProjectScope;
+
+    if(state.projects.some(
+        p=>p.id===id&&p.archived!==true
+    )){
+        aiProjectOpen=true;
+        aiProjectRemember(id);
+        go('project/'+id);
+        return false;
+    }
+
+    // Preserve the current conversation view if its
+    // original project is no longer available.
+    return true;
+}
+
 function aiProjectToggle(id){
     if(aiProjectScope===id&&aiProjectOpen){
         aiProjectOpen=false;

@@ -209,4 +209,61 @@ assert.equal(c.ai32Id, 'newer');
 
 console.log('PASS malformed preference fallback');
 
+// Main Assistant navigation must clear project scope.
+remember('associated');
+
+c = fixture();
+c.aiProjectRestore('project/p1');
+
+assert.equal(c.aiProjectRoute('project/p1'), true);
+assert.equal(c.ai32Id, 'associated');
+
+assert.equal(c.aiProjectRoute('ai'), true);
+assert.equal(vm.runInContext('aiProjectScope', c), '');
+assert.equal(opened(c), false);
+assert.equal(c.ai32Id, '');
+assert.equal(storage.size, 0);
+
+console.log('PASS sidebar navigation returns to General');
+
+// Active requests must retain their original project.
+remember('associated');
+
+c = fixture();
+c.aiProjectRestore('project/p1');
+
+const routed = [];
+c.go = r => routed.push(r);
+c.aiBusy = true;
+
+assert.equal(c.aiProjectRoute('ai'), false);
+assert.equal(vm.runInContext('aiProjectScope', c), 'p1');
+assert.equal(c.ai32Id, 'associated');
+assert.equal(opened(c), true);
+assert.equal(routed.at(-1), 'project/p1');
+
+console.log('PASS active request navigation protection');
+
+// Declining to discard an unsaved response preserves it.
+c.aiBusy = false;
+c.ai32Unsaved = true;
+c.confirm = () => false;
+
+assert.equal(c.aiProjectRoute('ai'), false);
+assert.equal(c.ai32Unsaved, true);
+assert.equal(c.ai32Id, 'associated');
+assert.equal(routed.at(-1), 'project/p1');
+
+console.log('PASS unsaved response navigation protection');
+
+// Explicit confirmation allows the scope transition.
+c.confirm = () => true;
+
+assert.equal(c.aiProjectRoute('ai'), true);
+assert.equal(c.ai32Unsaved, false);
+assert.equal(vm.runInContext('aiProjectScope', c), '');
+assert.equal(opened(c), false);
+
+console.log('PASS confirmed transition to General');
+
 console.log('=== REFRESH PERSISTENCE TESTS PASSED ===');
