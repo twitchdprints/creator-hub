@@ -13,8 +13,363 @@ const today=()=>dateKey(new Date());
 const copy=x=>JSON.parse(JSON.stringify(x));
 function statusText(msg,cls=''){const e=$('#save-status');e.textContent=msg;e.className='save-status '+cls;}
 function toast(msg,error=false){if(error&&$('#modal')?.open){ai34ModalMessage(msg,true);}const e=$('#toast');e.textContent=msg;e.className='show'+(error?' error':'');clearTimeout(toastTimer);toastTimer=setTimeout(()=>e.className='',4500);}
-async function load(show=false){if(saving)return;overviewRefresh.manualStarted();statusText('Connecting…');try{const r=await fetch('/api/state',{cache:'no-store'});if(r.status===401){loginView();return;}if(!r.ok)throw Error('Could not connect to server.');document.body.classList.remove('signed-out');const x=await r.json();state=x.state;version=x.version;loaded=true;overviewRefresh.refreshed();statusText('● Saved locally','ok');render();if(show)toast('Workspace refreshed.');}catch(e){statusText('Offline','error');if(!loaded)$('#content').innerHTML=`<div class="notice">Could not connect to the Unbound server. Start the server, then click Refresh.</div>`;toast(e.message,true);}finally{overviewRefresh.manualFinished();}}
-async function update(mutator,message='Saved.',archiveAction=null) {if(!loaded||saving){toast('Please wait for the current save or reconnect.',true);return false;}let next=copy(state);mutator(next);saving=true;overviewRefresh.invalidate();statusText('Saving…');try{const r=await fetch('/api/state',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({version,state:next,...(archiveAction?{archiveAction}:{})})});const x=await r.json();if(r.status===401){loginView();return false;}if(!r.ok)throw Error(x.error||'Save failed.');state=next;version=x.version;statusText('● Saved locally','ok');render();toast(message);return true;}catch(e){statusText('Not saved','error');toast(e.message,true);render();return false;}finally{saving=false;overviewRefresh.schedule();}}
+async function load(show=false){if(saving||reviewSavePending)return;overviewRefresh.manualStarted();statusText('Connecting…');try{const r=await fetch('/api/state',{cache:'no-store'});if(r.status===401){loginView();return;}if(!r.ok)throw Error('Could not connect to server.');document.body.classList.remove('signed-out');const x=await r.json();state=x.state;version=x.version;loaded=true;overviewRefresh.refreshed();statusText('● Saved locally','ok');render();if(show)toast('Workspace refreshed.');}catch(e){statusText('Offline','error');if(!loaded)$('#content').innerHTML=`<div class="notice">Could not connect to the Unbound server. Start the server, then click Refresh.</div>`;toast(e.message,true);}finally{overviewRefresh.manualFinished();}}
+async function update(mutator,message='Saved.',archiveAction=null,chatAssociation=null,reviewComplete=null) {if(!loaded||saving||reviewSavePending){toast('Please wait for the current save or reconnect.',true);return false;}let next=copy(state);mutator(next);
+if(reviewComplete)return reviewSaveStart(
+    next,message,chatAssociation,reviewComplete
+);
+saving=true;overviewRefresh.invalidate();statusText('Saving…');try{const r=await fetch('/api/state',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({version,state:next,...(archiveAction?{archiveAction}:{}),...(chatAssociation?{chatAssociation}:{})})});const x=await r.json();if(r.status===401){loginView();return false;}if(!r.ok)throw Error(x.error||'Save failed.');state=next;version=x.version;statusText('● Saved locally','ok');render();toast(message);return true;}catch(e){statusText('Not saved','error');toast(e.message,true);render();return false;}finally{saving=false;overviewRefresh.schedule();}}
+
+// WF-001E: verify uncertain review saves without writing again.
+function reviewSaveCanonical(value){
+    return JSON.stringify(value,(_,v)=>{
+        if(v&&typeof v==='object'&&!Array.isArray(v)){
+            return Object.fromEntries(
+                Object.keys(v).sort().map(k=>[k,v[k]])
+            );
+        }
+        return v;
+    });
+}
+
+function reviewSaveOutcome(attempt,current){
+    if(!attempt||!current||
+        !Number.isInteger(attempt.version)||
+        !Number.isInteger(current.version)||
+        !attempt.state||!current.state||
+        current.version<attempt.version){
+        return 'unavailable';
+    }
+
+    if(current.version===attempt.version){
+        return 'unconfirmed';
+    }
+
+    if(reviewSaveCanonical(current.state)===
+        reviewSaveCanonical(attempt.state)){
+        return 'confirmed';
+    }
+
+    return 'conflict';
+}
+
+async function reviewSaveReadback(attempt){
+    try{
+        const response=await fetch('/api/state',{
+            cache:'no-store'
+        });
+
+        if(!response.ok){
+            return {
+                outcome:'unavailable',
+                authRequired:response.status===401
+            };
+        }
+
+        const current=await response.json();
+        return {
+            outcome:reviewSaveOutcome(attempt,current),
+            current
+        };
+    }catch{
+        return {outcome:'unavailable'};
+    }
+}
+
+// Preserve the exact serialized request for an explicit retry.
+function reviewSaveRequest(version,state,chatAssociation=null){
+    return JSON.stringify({
+        version,
+        state,
+        ...(chatAssociation?{chatAssociation}:{})
+    });
+}
+
+async function reviewSaveTransmit(body,replay=false){
+    const attempt=JSON.parse(body);
+    let error='Save outcome could not be confirmed.';
+
+    try{
+        const response=await fetch('/api/state',{
+            method:'PUT',
+            headers:{'Content-Type':'application/json'},
+            body
+        });
+
+        if(response.status===401){
+            return {
+                outcome:'unavailable',
+                authRequired:true
+            };
+        }
+
+        const result=await response.json();
+
+        if(response.ok&&result.version===attempt.version+1){
+            return {
+                outcome:'confirmed',
+                current:{
+                    version:result.version,
+                    state:attempt.state
+                }
+            };
+        }
+
+        error=result.error||error;
+
+        // A first request explicitly rejected by the server
+        // did not commit. A replay still requires verification.
+        if(!replay&&response.status>=400&&response.status<500){
+            return {
+                outcome:'rejected',
+                status:response.status,
+                error
+            };
+        }
+    }catch(e){
+        error=e.message||error;
+    }
+
+    const verified=await reviewSaveReadback(attempt);
+
+    return {...verified,error};
+}
+
+// Called only after the user explicitly requests recovery.
+// Never regenerate identifiers or advance the original version.
+async function reviewSaveRetry(body){
+    const attempt=JSON.parse(body);
+    const verified=await reviewSaveReadback(attempt);
+
+    if(verified.outcome!=='unconfirmed'){
+        return verified;
+    }
+
+    return reviewSaveTransmit(body,true);
+}
+
+// WF-001E: retain an unresolved review request in memory.
+let reviewSavePending=null;
+
+function reviewSaveControls(pending,locked){
+    const fields=$('#modal-fields');
+    const button=$('#modal-submit');
+
+    if(fields)fields.inert=locked;
+
+    const needsAuth=locked&&pending.authRequired;
+    const existing=$('#review-save-auth');
+
+    if(needsAuth&&!existing){
+        $('#modal-leading-actions')?.insertAdjacentHTML(
+            'beforeend',
+            `<div id="review-save-auth" class="form-field">
+                <label for="review-save-password">
+                    Sign in again to recover your save
+                </label>
+                <input id="review-save-password"
+                    type="password"
+                    autocomplete="current-password">
+            </div>`
+        );
+    }else if(!needsAuth){
+        existing?.remove();
+    }
+
+    if(button)button.textContent=locked
+        ? needsAuth?'Sign in / retry save':'Verify / retry save'
+        : pending.label;
+}
+
+function reviewSaveClear(pending){
+    reviewSavePending=null;
+    reviewSaveControls(pending,false);
+}
+
+async function reviewSaveAuthenticate(pending){
+    if(!pending.authRequired)return;
+
+    const input=$('#review-save-password');
+
+    if(!input?.value){
+        throw Error('Enter your workspace password.');
+    }
+
+    const password=input.value;
+    input.value='';
+
+    const response=await fetch('/api/login',{
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({password})
+    });
+
+    if(!response.ok){
+        throw Error('Sign-in failed. Please try again.');
+    }
+
+    pending.authRequired=false;
+    reviewSaveControls(pending,true);
+}
+
+async function reviewSaveRun(pending,retry=false){
+    if(saving)return false;
+
+    saving=true;
+    overviewRefresh.invalidate();
+    statusText(retry?'Verifying save…':'Saving…');
+
+    try{
+        let result;
+
+        try{
+            if(retry)await reviewSaveAuthenticate(pending);
+
+            result=retry
+                ? await reviewSaveRetry(pending.body)
+                : await reviewSaveTransmit(pending.body);
+        }catch(e){
+            result={
+                outcome:'unavailable',
+                authRequired:pending.authRequired,
+                error:e.message
+            };
+        }
+
+        if(result.outcome==='confirmed'){
+            state=result.current.state;
+            version=result.current.version;
+
+            reviewSaveClear(pending);
+
+            statusText('● Saved locally','ok');
+            ai34ModalMessage('',false);
+            render();
+            toast(pending.message);
+
+            return true;
+        }
+
+        if(result.outcome==='rejected'){
+            reviewSaveClear(pending);
+
+            statusText('Not saved','error');
+
+            ai34ModalMessage(
+                result.error||'The server rejected the save.',
+                true
+            );
+
+            return false;
+        }
+
+        pending.authRequired=Boolean(result.authRequired);
+        reviewSaveControls(pending,true);
+        statusText('Save unconfirmed','error');
+
+        const message=pending.authRequired
+            ? result.error||'Your session expired. Sign in again to verify the original save.'
+            : result.outcome==='conflict'
+            ? 'Workspace changed. Retry is blocked unless the original save can be verified. Review the latest workspace before creating another project.'
+            : 'Save not confirmed. Your original request is retained. Use Verify / retry save when connected.';
+
+        ai34ModalMessage(message,true);
+
+        return false;
+    }finally{
+        saving=false;
+        overviewRefresh.schedule();
+    }
+}
+
+function reviewSaveStart(next,message,association,complete){
+    if(reviewSavePending||saving)return false;
+
+    const pending={
+        body:reviewSaveRequest(version,next,association),
+        message,
+        complete,
+        label:$('#modal-submit')?.textContent||'Save'
+    };
+
+    reviewSavePending=pending;
+    return reviewSaveRun(pending);
+}
+
+async function reviewSaveClose(){
+    const pending=reviewSavePending;
+
+    if(!pending){
+        $('#modal').close();
+        return;
+    }
+
+    if(saving)return;
+
+    if(!confirm(
+        'Verify the original save before closing? No new save will be sent.'
+    ))return;
+
+    saving=true;
+    overviewRefresh.invalidate();
+    statusText('Verifying save…');
+
+    try{
+        const result=await reviewSaveReadback(
+            JSON.parse(pending.body)
+        );
+
+        if(result.outcome==='confirmed'){
+            state=result.current.state;
+            version=result.current.version;
+
+            reviewSaveClear(pending);
+
+            statusText('● Saved locally','ok');
+            ai34ModalMessage('',false);
+            $('#modal').close();
+            render();
+            toast(pending.message);
+            pending.complete();
+
+            return;
+        }
+
+        if(result.outcome==='conflict'){
+            if(confirm(
+                'The workspace has changed and the original save cannot be confirmed. Close this review and inspect the latest workspace? Unsaved review edits will be discarded. Check for the original project before creating another.'
+            )){
+                state=result.current.state;
+                version=result.current.version;
+
+                reviewSaveClear(pending);
+
+                statusText('● Saved locally','ok');
+                ai34ModalMessage('',false);
+                $('#modal').close();
+                render();
+
+                toast('Latest workspace loaded. Check the original project before creating another.');
+
+                return;
+            }
+        }
+
+        pending.authRequired=Boolean(result.authRequired);
+        reviewSaveControls(pending,true);
+        statusText('Save unconfirmed','error');
+
+        ai34ModalMessage(
+            pending.authRequired
+                ? 'Sign in again to verify the original save.'
+                : 'The original save remains unconfirmed. Your request has been retained. Verify again when connected.',
+            true
+        );
+    }finally{
+        saving=false;
+        overviewRefresh.schedule();
+    }
+}
 
 // UI-003: Browser-local, read-only Overview refresh.
 const overviewRefresh = (() => {
@@ -926,7 +1281,7 @@ function syncMobileNavigation(navElement, tab, previousScroll) {
     navElement._unboundMobileNav.refresh(tab, previousScroll);
 }
 
-function render(){if(!loaded)return;renderLogo();const r=route(),tab=r.startsWith('project/')?'projects':r;aiProjectRestore(r);const navScroll=$('#nav').scrollLeft;$('#nav').innerHTML=nav.map(([k,t])=>`<a href="#${k}" class="nav-item ${tab===k?'active':''}" ${tab===k?'aria-current="page"':''}>${icon(k)}<span>${t}</span></a>`).join('');syncMobileNavigation($('#nav'),tab,navScroll);$('#crumb').textContent=nav.find(n=>n[0]===tab)?.[1]||'Overview';$('#content').innerHTML=r.startsWith('project/')?detail(r.slice(8))+(projectIsArchived(state.projects.find(p=>p.id===r.slice(8)))?'':aiProjectPanel(r.slice(8))):(specs[r]?modulePage(r):({dashboard,projects,calendar,equipment,settings,ai:aiPage}[r]||dashboard)());if(r==='settings')backupStatus();if(r==='analytics')status21();if(aiProjectView())aiStatus();mountNasBackupMonitor(r==='dashboard');overviewRefresh.rendered();}
+function render(){if(!loaded)return;renderLogo();const r=route(),tab=r.startsWith('project/')?'projects':r;aiProjectRestore(r);if(!aiProjectRoute(r))return;const navScroll=$('#nav').scrollLeft;$('#nav').innerHTML=nav.map(([k,t])=>`<a href="#${k}" class="nav-item ${tab===k?'active':''}" ${tab===k?'aria-current="page"':''}>${icon(k)}<span>${t}</span></a>`).join('');syncMobileNavigation($('#nav'),tab,navScroll);$('#crumb').textContent=nav.find(n=>n[0]===tab)?.[1]||'Overview';$('#content').innerHTML=r.startsWith('project/')?detail(r.slice(8))+(projectIsArchived(state.projects.find(p=>p.id===r.slice(8)))?'':aiProjectPanel(r.slice(8))):(specs[r]?modulePage(r):({dashboard,projects,calendar,equipment,settings,ai:aiPage}[r]||dashboard)());if(r==='settings')backupStatus();if(r==='analytics')status21();if(aiProjectView())aiStatus();mountNasBackupMonitor(r==='dashboard');overviewRefresh.rendered();}
 const field=(label,name,value='',kind='text',required=false)=>`<div class="form-field"><label for="f-${name}">${label}</label>${kind==='textarea'?`<textarea id="f-${name}" name="${name}" maxlength="10000" ${required?'required':''}>${esc(value)}</textarea>`:`<input id="f-${name}" name="${name}" type="${kind}" value="${esc(value)}" ${required?'required':''} ${kind==='text'?'maxlength="500"':''}>`}</div>`;
 const selectField=(label,name,arr,val)=>`<div class="form-field"><label for="f-${name}">${label}</label><select id="f-${name}" name="${name}">${options(arr,val)}</select></div>`;
 function openModal(title,fields,save,leadingActions=''){$('#modal').classList.remove('ai34-wide','ai34-film','unbound-shot-editor');
@@ -1018,9 +1373,51 @@ function taskEdit(id,kind,tid){const p=state.projects.find(x=>x.id===id),t=p?.[k
 const starter=['Charge camera batteries','Format / prepare memory cards','Check audio and lighting','Confirm exposure and white balance','Capture required B-roll','Back up footage'];
 function addSamples(){const task=text=>({id:uid(),text,done:false});return update(s=>{s.projects.push({id:uid(),title:'Sample: Product showcase short',type:'YouTube Short',status:'Editing',date:'',description:'Example project: urban product B-roll and close-ups.',shots:['Wide hero shot','Detail of sole','Slow product reveal'].map(task),checklist:starter.map(task)},{id:uid(),title:'Sample: Studio setup tour',type:'YouTube video',status:'Planning',date:'',description:'Example project: show the workspace and creator workflow.',shots:['Hardware overview','Dashboard screen capture'].map(task),checklist:starter.map(task)});s.equipment.push(...[['Example mirrorless camera','Camera'],['Example zoom lens','Lens'],['Example external drive','Storage']].map(([name,category])=>({id:uid(),name:'Sample: '+name,category,condition:'Ready',notes:'Example inventory entry; edit or delete as needed.'})));},'Sample data added.');}
 function download(){const b=new Blob([JSON.stringify({format:'twitchdprints-creator-hub',version:3,exportedAt:new Date().toISOString(),state},null,2)],{type:'application/json'}),url=URL.createObjectURL(b),a=document.createElement('a');a.href=url;a.download=`twitchdprints-backup-${today()}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);toast('Backup downloaded.');}
-$('#modal-form').addEventListener('submit',async e=>{e.preventDefault();if(!modalSave||saving)return;ai34ModalMessage('',false);const f=Object.fromEntries(new FormData(e.target));const b=$('#modal-submit');b.disabled=true;try{if(await modalSave(f))$('#modal').close();}finally{b.disabled=false;}});
+$('#modal-form').addEventListener('submit',async e=>{
+    e.preventDefault();
+
+    if(!modalSave||saving)return;
+
+    const b=$('#modal-submit');
+    b.disabled=true;
+
+    try{
+        ai34ModalMessage('',false);
+
+        if(reviewSavePending){
+            const pending=reviewSavePending;
+
+            if(await reviewSaveRun(pending,true)){
+                $('#modal').close();
+                pending.complete();
+            }
+
+            return;
+        }
+
+        const f=Object.fromEntries(new FormData(e.target));
+
+        if(await modalSave(f))$('#modal').close();
+    }finally{
+        b.disabled=false;
+    }
+});
+
+$('#modal').addEventListener('cancel',e=>{
+    if(!reviewSavePending)return;
+
+    e.preventDefault();
+    reviewSaveClose();
+});
+
+window.addEventListener('beforeunload',e=>{
+    if(!reviewSavePending)return;
+
+    e.preventDefault();
+    e.returnValue='';
+});
 document.addEventListener('submit',async e=>{if(!e.target.matches('.task-form'))return;e.preventDefault();const form=e.target,text=new FormData(form).get('task').trim();if(!text)return;await update(s=>s.projects.find(x=>x.id===form.dataset.project)[form.dataset.kind].push({id:uid(),text,done:false}),'Task added.');});
-document.addEventListener('click',async e=>{const b=e.target.closest('[data-action]');if(!b)return;const {action,id,kind,task}=b.dataset;if(action==='close-modal'){$('#modal').close();return;}if(action==='refresh'){await load(true);return;}if(!loaded||saving)return;switch(action){case 'new-project':projectModal();break;case 'edit-project':projectModal(id);break;case 'open-project':go('project/'+id);break;case 'archive-project':await projectArchive(id,'archive');break;case 'restore-project':await projectArchive(id,'restore');break;case 'delete-project':{
+document.addEventListener('click',async e=>{const b=e.target.closest('[data-action]');if(!b)return;const {action,id,kind,task}=b.dataset;if(action==='close-modal'){reviewSaveClose();return;}if(action==='refresh'){await load(true);return;}if(!loaded||saving)return;switch(action){case 'new-project':projectModal();break;case 'edit-project':projectModal(id);break;case 'open-project':go('project/'+id);break;case 'archive-project':await projectArchive(id,'archive');break;case 'restore-project':await projectArchive(id,'restore');break;case 'delete-project':{
     const project=state.projects.find(x=>x.id===id);
     if(!project)break;
     if(projectIsArchived(project)){toast('Restore this project before deleting.',true);break;}

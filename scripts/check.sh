@@ -50,3 +50,20 @@ node tests/test_mobile_navigation.js
 PYTHONPATH=. python3 tests/test_workstation_activity.py
 
 node tests/test_workstation_activity_ui.js
+
+PYTHONPATH=. python3 tests/test_ai_response_diagnostics.py
+node tests/test_ai_response_diagnostics_ui.js
+
+node tests/test_project_destinations_ui.js
+
+node tests/test_direct_project_creation_ui.js
+
+PYTHONPATH=. python3 tests/test_chat_association_api.py
+
+node tests/test_assistant_selection_ui.js
+
+node tests/test_review_save_outcome_ui.js
+
+node tests/test_review_save_retry_ui.js
+
+node tests/test_review_save_integration_ui.js

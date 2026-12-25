@@ -94,6 +94,32 @@ def project_context(state, project_id, notes=False):
 
     return result
 
+
+# WF-001: identify why a response is incomplete.
+def response_incomplete_reason(result, text):
+    status = result.get("status")
+
+    if status == "incomplete":
+        details = result.get("incomplete_details")
+        reason = (
+            details.get("reason")
+            if isinstance(details, dict) else None
+        )
+
+        if reason in ("max_output_tokens", "content_filter"):
+            return reason
+
+        return "provider_incomplete"
+
+    if status is not None and status != "completed":
+        return "provider_not_completed"
+
+    if len(text) > 24000:
+        return "local_character_limit"
+
+    return None
+
+
 class AgentError(Exception): pass
 class Agent:
     def __init__(self,path,config,backup,*,simulate=False):
@@ -146,13 +172,16 @@ class Agent:
         turns=json.loads(target['turns']) if target else []
         if len(turns)>=40: raise AgentError('This conversation has 40 turns. Start a new chat.')
         return ident,target,turns
-    def save_chat(self,body,q,mode,text,incomplete):
+    def save_chat(self,body,q,mode,text,incomplete,incomplete_reason=None):
         with _sqlite_closing(sqlite3.connect(self.path,timeout=10)) as db, db:
             db.execute('BEGIN IMMEDIATE')
             s=extend(json.loads(db.execute('SELECT data FROM workspace WHERE id=1').fetchone()[0]))
             ident,target,turns=self.chat_target(s,body)
             stamp=now().isoformat()
-            turns.append({'question':q,'answer':text+('\n[Response reached output limit.]' if incomplete else ''),'mode':mode,'date':stamp})
+            turn={'question':q,'answer':text+('\n[Response reached output limit.]' if incomplete else ''),'mode':mode,'date':stamp}
+            if incomplete:
+                turn['incompleteReason']=incomplete_reason or 'provider_incomplete'
+            turns.append(turn)
             if target is None:
                 target={'id':ident,'title':' '.join(q.split())[:100],'updated':stamp,'turns':'[]'}
                 target['projectId']=body.get('projectId','')
@@ -227,10 +256,11 @@ class Agent:
             text='\n'.join(c.get('text','') for item in result.get('output',[]) if item.get('type')=='message' for c in item.get('content',[]) if c.get('type')=='output_text').strip()
             if not text: raise AgentError('No text returned. Try a shorter request or another model.')
             self.info='Last AI response received '+now().isoformat()
-            response={'answer':text[:24000],'model':self.model,'inputTokens':inp,'outputTokens':out,'incomplete':result.get('status')=='incomplete' or len(text)>24000}
+            reason=response_incomplete_reason(result,text)
+            response={'answer':text[:24000],'model':self.model,'inputTokens':inp,'outputTokens':out,'incomplete':reason is not None,'incompleteReason':reason}
             if 'chatId' in body:
                 try:
-                    self.save_chat(body,q,mode,response['answer'],response['incomplete']);response['chatSaved']=True
+                    self.save_chat(body,q,mode,response['answer'],response['incomplete'],response['incompleteReason']);response['chatSaved']=True
                 except (AgentError,sqlite3.Error,ValueError): response['chatSaved']=False
             return response
         finally: self.lock.release()
@@ -263,10 +293,10 @@ class Agent:
                 '2030-01-01 | Planning | Demo planning | Test\n'
                 '2030-01-02 | Filming'
             )
-        response={'answer':text,'model':'SIMULATED — fixed fixture','inputTokens':0,'outputTokens':0,'incomplete':incomplete,'simulation':True}
+        response={'answer':text,'model':'SIMULATED — fixed fixture','inputTokens':0,'outputTokens':0,'incomplete':incomplete,'incompleteReason':'max_output_tokens' if incomplete else None,'simulation':True}
         if 'chatId' in body:
             try:
-                self.save_chat(body,q,mode,text,incomplete); response['chatSaved']=True
+                self.save_chat(body,q,mode,text,incomplete,response['incompleteReason']); response['chatSaved']=True
             except (AgentError,sqlite3.Error,ValueError): response['chatSaved']=False
         return response
     def weekly_once(self):
