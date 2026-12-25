@@ -69,3 +69,4 @@ node tests/test_review_save_retry_ui.js
 node tests/test_review_save_integration_ui.js
 
 node tests/test_plan_import_resilience.js
+node tests/test_structured_checklist_import.js

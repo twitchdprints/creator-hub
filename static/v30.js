@@ -1110,6 +1110,21 @@ function ai36LegacySource(source, allowed = []) {
     return result.join('\n');
 }
 
+function ai36StructuredChecklist(source) {
+    const present = ai33Lines(source).some(
+        line => /^\[\[CHECKLIST\]\]$/i.test(line)
+    );
+
+    if (!present) return null;
+
+    return ai33Block(source, 'CHECKLIST')
+        .map(line => line.replace(
+            /^(?:[-*]\s+)?(?:\[[ xX]\]\s+)?/,
+            ''
+        ).trim())
+        .filter(Boolean);
+}
+
 function ai36PlanDraft(source, today = ai36LocalDate()) {
     if (ai32Incomplete(source))
         throw Error(ai32ImportWarning());
@@ -1198,9 +1213,7 @@ function ai36PlanDraft(source, today = ai36LocalDate()) {
     let checks = [];
 
     if (hasBlock('CHECKLIST')) {
-        checks = ai33Block(clean, 'CHECKLIST').map(
-            x => x.replace(/^(?:[-*]\s+)?(?:\[[ xX]\]\s+)?/, '')
-        );
+        checks = ai36StructuredChecklist(clean);
 
         record('Checklist', 'Structured block', checks.length);
     } else {
@@ -1486,6 +1499,27 @@ function ai35Table(source,onRow=null){const lines=ai31Lines(source),out=[];let s
  }return out;}
 function ai35PresetTools(prefix,previous=null){const presets=state.presets||[];return `<div class="ai35-preset-tools"><label for="${prefix}-preset">Apply a saved camera preset</label><select id="${prefix}-preset"><option value="">Choose preset…</option>${presets.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select><button type="button" class="btn ghost small" id="${prefix}-apply">Apply preset</button>${previous?`<button type="button" class="btn ghost small" id="${prefix}-previous">Copy settings from previous shot</button>`:''}<p class="muted small-text">Applies nonempty technical settings to this draft only. Lighting, movement and clip duration stay unchanged.</p></div>`;}
 function ai35BindPreset(prefix,inputName,previous=null){const assign=values=>{for(const k of ai35Technical){const el=$('#f-'+inputName+k);if(el&&typeof values[k]==='string'&&values[k].trim())el.value=values[k].slice(0,250);}};const apply=$('#'+prefix+'-apply');if(apply)apply.onclick=()=>{if(saving)return;const p=(state.presets||[]).find(x=>x.id===$('#'+prefix+'-preset').value);if(!p){ai34ModalMessage('Choose a saved camera preset.');return;}if(!confirm('Apply nonempty preset settings to this draft, replacing matching fields?'))return;const values={...p,body:p.camera,preset:p.name};assign(values);ai34ModalMessage('Preset applied to draft. Save to keep it.',false);};const prev=$('#'+prefix+'-previous');if(prev)prev.onclick=()=>{if(saving)return;if(!previous?.camera||!ai35Technical.some(k=>previous.camera[k])){ai34ModalMessage('Previous shot has no technical settings.');return;}if(confirm('Copy nonempty technical settings from the previous shot into this draft?')){assign(previous.camera);ai34ModalMessage('Previous settings copied to draft.',false);}};}
-function ai35ApprovalRows(source,kind,manual){if(kind==='shots'){const marked=ai35Marked(source);if(marked.length)return marked.map(line=>{try{return ai33Shot(line);}catch(e){return {invalid:line,text:''};}});}return ai31Candidates(source,kind,manual).map(text=>({text}));}
+function ai35ApprovalRows(source,kind,manual){
+    if(kind==='checklist'){
+        if(ai32Incomplete(source))return [];
+
+        const checks=ai36StructuredChecklist(source);
+
+        if(checks!==null){
+            return checks.map(text=>({text}));
+        }
+    }
+
+    if(kind==='shots'){
+        const marked=ai35Marked(source);
+        if(marked.length)return marked.map(line=>{
+            try{return ai33Shot(line);}
+            catch(e){return {invalid:line,text:''};}
+        });
+    }
+
+    return ai31Candidates(source,kind,manual)
+        .map(text=>({text}));
+}
 function ai35Row(t,i,kind){return `<div class="ai-ap-row ai35-row"><label class="ai35-select"><input type="checkbox" aria-label="Select item ${i+1}"> Item ${i+1}</label><textarea class="ai35-desc" rows="2" aria-label="Edit description ${i+1}">${esc(t.invalid||t.text)}</textarea>${kind==='shots'?`<details ${t.invalid?'open':''}><summary>${t.invalid?'Invalid structured row — correct before selecting':t.camera?'Edit populated camera settings':'Add camera settings (optional)'}</summary>${t.invalid?'<p class="muted">This row could not be parsed. Edit the description to remove the pipe-separated settings and fill the fields below, or rebuild from a corrected source.</p>':''}<div class="ai35-settings">${ai33Fields.map(([k,l])=>`<label>${esc(l)}<input type="text" maxlength="250" data-ai35-key="${k}" value="${esc(t.camera?.[k]||'')}"></label>`).join('')}</div></details>`:''}</div>`;}
 function ai35ReadRow(row,kind){const text=row.querySelector('.ai35-desc').value.trim();if(!text||text.length>500||kind==='shots'&&text.includes('|'))throw Error('Each selected description must be 1–500 characters, without pipe-separated settings. Edit the individual fields instead.');const t={text};if(kind==='shots'){const entries=[...row.querySelectorAll('[data-ai35-key]')].map(el=>[el.dataset.ai35Key,el.value.trim()]);if(entries.some(([,v])=>v.length>250))throw Error('Camera settings must be 250 characters or fewer.');if(entries.some(([,v])=>v))t.camera=Object.fromEntries(entries);}return t;}
