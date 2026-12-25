@@ -611,6 +611,750 @@ function ai33Block(s,name){let on=false,out=[];for(const l of ai33Lines(s)){if(l
 function ai33Shot(line){let parts=line.split('|').map(x=>x.trim());if(parts.length===1){if(!parts[0]||parts[0].length>500)throw Error('Each shot description must be 1–500 characters.');return {text:parts[0]};}if(parts.length<8||parts.length>ai33Fields.length+1||!parts[0]||parts[0].length>500||parts.slice(1).some(x=>x.length>250))throw Error('Invalid structured shot. Use the legacy 8 columns or up to 20 columns in the displayed order; leave unknown fields blank.');return {text:parts[0],camera:Object.fromEntries(ai33Fields.map(([k],i)=>[k,parts[i+1]||'']))};}
 function ai33Date(s){return /^\d{4}-\d{2}-\d{2}$/.test(s)&&!isNaN(Date.parse(s+'T00:00:00Z'))&&new Date(s+'T00:00:00Z').toISOString().slice(0,10)===s;}
 function ai33Event(line,i){return ai34Event(line,i);}
+
+// WF-001F: conservative local recovery of unstructured plans.
+// Recovery produces draft candidates only; it never saves records.
+
+function ai36MarkdownSections(source) {
+    const sections = [];
+    let current = null;
+    let structured = false;
+    let fence = null;
+
+    for (const raw of String(source || '').split(/\r?\n/)) {
+        const line = raw.trim();
+
+        const fenceMatch = line.match(/^(`{3,}|~{3,})(.*)$/);
+
+        if (fence) {
+            if (fenceMatch &&
+                fenceMatch[1][0] === fence[0] &&
+                fenceMatch[1].length >= fence.length &&
+                !fenceMatch[2].trim()) {
+                fence = null;
+            }
+            continue;
+        }
+
+        if (fenceMatch) {
+            fence = fenceMatch[1];
+            current = null;
+            continue;
+        }
+
+        if (/^\[\[END\]\]$/i.test(line)) {
+            structured = false;
+            current = null;
+            continue;
+        }
+
+        if (/^\[\[(TITLE|DESCRIPTION|SHOTS|SHOTCARDS|CHECKLIST|CALENDAR)\]\]$/i.test(line)) {
+            structured = true;
+            current = null;
+            continue;
+        }
+
+        if (structured) continue;
+
+        if (/^[-*_]{3,}$/.test(line)) {
+            current = null;
+            continue;
+        }
+
+        const heading = line.match(/^#{1,6}\s+(.+?)\s*#*$/);
+        const bold = line.match(/^\*\*([^*]+)\*\*\s*:?\s*(.*)$/);
+
+        if (heading || bold) {
+            const name = (heading ? heading[1] : bold[1])
+                .replace(/\*\*/g, '')
+                .replace(/:\s*$/, '')
+                .trim();
+
+            current = {heading: name, lines: []};
+
+            if (bold && bold[2].trim())
+                current.lines.push(bold[2].trim());
+
+            sections.push(current);
+            continue;
+        }
+
+        if (current) current.lines.push(raw);
+    }
+
+    return sections;
+}
+
+function ai36Paragraph(section) {
+    const lines = section.lines
+        .map(line => line.trim())
+        .filter(Boolean);
+
+    if (!lines.length) return '';
+
+    if (lines.some(line =>
+        /^(?:[-*+]\s+|\d+[.)]\s+|\||\[\[)/.test(line)
+    )) return '';
+
+    return lines.join(' ');
+}
+
+function ai36UniqueCandidate(values, source) {
+    const distinct = [...new Set(
+        values.map(value => value.trim()).filter(Boolean)
+    )];
+
+    return {
+        value: distinct.length === 1 ? distinct[0] : '',
+        source: distinct.length === 1 ? source : '',
+        ambiguous: distinct.length > 1
+    };
+}
+
+function ai36MarkdownMetadata(source) {
+    const sections = ai36MarkdownSections(source);
+
+    const explicitTitles = [];
+    const planTitles = [];
+    const projectDescriptions = [];
+    const descriptions = [];
+
+    for (const section of sections) {
+        const heading = section.heading;
+
+        if (/^project title$/i.test(heading)) {
+            explicitTitles.push(ai36Paragraph(section));
+        }
+
+        const plan = heading.match(
+            /^(?:complete\s+)?production plan for\s+(.+)$/i
+        );
+
+        if (plan) {
+            let title = plan[1].trim();
+
+            if (/^".*"$/.test(title) ||
+                /^“.*”$/.test(title)) {
+                title = title.slice(1, -1);
+            }
+
+            if (title) planTitles.push(title);
+        }
+
+        if (/^project (?:description|notes)$/i.test(heading)) {
+            projectDescriptions.push(ai36Paragraph(section));
+        } else if (/^description$/i.test(heading)) {
+            descriptions.push(ai36Paragraph(section));
+        }
+    }
+
+    return {
+        title: explicitTitles.some(Boolean)
+            ? ai36UniqueCandidate(explicitTitles, 'Project title')
+            : ai36UniqueCandidate(planTitles, 'Production plan heading'),
+
+        description: projectDescriptions.some(Boolean)
+            ? ai36UniqueCandidate(projectDescriptions, 'Project description')
+            : ai36UniqueCandidate(descriptions, 'Labeled description')
+    };
+}
+
+function ai36EditingCandidates(source) {
+    const result = [];
+
+    for (const section of ai36MarkdownSections(source)) {
+        if (!/^(?:(?:CapCut|DaVinci Resolve|Video)\s+)?editing (?:workflow|checklist|tasks)$/i.test(section.heading))
+            continue;
+
+        for (const raw of section.lines) {
+            const match = raw.match(
+                /^(?:\d+[.)]\s+|[-*+]\s+)(?:\[[ xX]\]\s+)?(.+)$/
+            );
+
+            if (!match) continue;
+
+            const text = match[1].trim();
+
+            if (text && !result.includes(text))
+                result.push(text);
+        }
+    }
+
+    return result;
+}
+
+
+function ai36MarkdownCalendar(source) {
+    const events = [];
+    const issues = [];
+
+    const categories = [
+        'Filming', 'Editing', 'Publishing',
+        'Planning', 'Rest / Recovery', 'Other'
+    ];
+
+    for (const section of ai36MarkdownSections(source)) {
+        if (!/^(?:(?:production|filming|shooting|editing|publishing)\s+)?schedule$|^(?:production\s+)?calendar(?:\s+events)?$/i.test(section.heading))
+            continue;
+
+        const lines = section.lines;
+
+        for (let i = 0; i < lines.length - 1; i++) {
+            if (!lines[i].includes('|') ||
+                !ai31Separator(lines[i + 1])) continue;
+
+            const headers = ai31Cells(lines[i]).map(
+                x => x.replace(/\*\*/g, '').trim().toLowerCase()
+            );
+
+            const dateIndex = headers.indexOf('date');
+            const titleIndex = headers.findIndex(
+                x => ['task', 'title', 'event', 'activity'].includes(x)
+            );
+            const notesIndex = headers.indexOf('notes');
+            const typeIndex = headers.findIndex(
+                x => ['type', 'category'].includes(x)
+            );
+
+            if (dateIndex < 0 || titleIndex < 0) continue;
+
+            if (new Set(headers).size !== headers.length ||
+                headers.filter(x =>
+                    ['task', 'title', 'event', 'activity'].includes(x)
+                ).length !== 1 ||
+                headers.filter(x =>
+                    ['type', 'category'].includes(x)
+                ).length > 1 ||
+                ai31Cells(lines[i + 1]).length !== headers.length) {
+                issues.push('Ambiguous schedule table headers.');
+                continue;
+            }
+
+            let j = i + 2;
+
+            for (; j < lines.length &&
+                lines[j].trim().startsWith('|'); j++) {
+
+                const cells = ai31Cells(lines[j]).map(
+                    x => x.replace(/\*\*/g, '').trim()
+                );
+
+                const row = j - i - 1;
+
+                try {
+                    if (cells.length !== headers.length)
+                        throw Error('Incorrect number of columns.');
+
+                    const date = cells[dateIndex];
+                    const title = cells[titleIndex];
+                    const notes = notesIndex >= 0
+                        ? cells[notesIndex] : '';
+
+                    if (!ai33Date(date))
+                        throw Error('Invalid or missing date.');
+
+                    if (!title)
+                        throw Error('Missing event title.');
+
+                    let event;
+
+                    if (typeIndex >= 0 && cells[typeIndex]) {
+                        const category = categories.find(
+                            x => x.toLowerCase() ===
+                                cells[typeIndex].toLowerCase()
+                        );
+
+                        if (!category)
+                            throw Error('Unrecognized event category.');
+
+                        event = ai34Event(
+                            [date, category, title, notes].join(' | ')
+                        );
+                    } else {
+                        const explicit = categories.find(
+                            x => x.toLowerCase() === title.toLowerCase()
+                        );
+
+                        if (explicit) {
+                            event = ai34Event(
+                                [date, explicit, title, notes].join(' | ')
+                            );
+                        } else if (
+                            /re.?shoot|film|shoot|capture/i.test(title) &&
+                            /edit|grading|post.production/i.test(title)
+                        ) {
+                            event = ai34Event(
+                                [date, 'Other', title, notes].join(' | ')
+                            );
+
+                            issues.push(
+                                'Schedule row ' + row +
+                                ': mixed filming and editing; review category.'
+                            );
+                        } else {
+                            const inferred = ai34Event(
+                                [date, title, notes].join(' | ')
+                            );
+
+                            event = ai34Event(
+                                [date, inferred.type, title, notes].join(' | ')
+                            );
+                        }
+                    }
+
+                    if (!events.some(existing =>
+                        ['date', 'type', 'title', 'notes'].every(
+                            key => existing[key] === event[key]
+                        )
+                    )) {
+                        events.push(event);
+                    }
+
+                } catch (error) {
+                    issues.push(
+                        'Schedule row ' + row + ': ' + error.message
+                    );
+                }
+            }
+
+            i = j - 1;
+        }
+    }
+
+    return {events, issues};
+}
+
+function ai36LocalDate(now = new Date()) {
+    return [
+        String(now.getFullYear()).padStart(4, '0'),
+        String(now.getMonth() + 1).padStart(2, '0'),
+        String(now.getDate()).padStart(2, '0')
+    ].join('-');
+}
+
+function ai36PastEvents(events, today = ai36LocalDate()) {
+    return events.filter(
+        event => ai33Date(event.date) && event.date < today
+    );
+}
+
+
+function ai36ShotEquipment(value) {
+    const bodies = [];
+    const lenses = [];
+    const remaining = [];
+
+    const parts = String(value || '')
+        .split(/\s+\+\s+/)
+        .map(x => x.trim())
+        .filter(Boolean);
+
+    for (const part of parts) {
+        if (
+            /^Canon EOS R(?:P|\d+)?(?: V| Mark (?:II|III|IV|V))?$/i.test(part)
+        ) {
+            bodies.push(part);
+        } else if (
+            /^(?:Sigma|Canon|Tamron|Sony|Nikon|Fujifilm|Panasonic|Laowa|Viltrox|Samyang|Tokina)\s+(?:(?:RF|EF|FE|XF|Z)\s*)?\d+(?:\s*[-–—]\s*\d+)?mm(?:\s+f\/?\d+(?:\.\d+)?)?$/i.test(part)
+        ) {
+            lenses.push(part);
+        } else {
+            remaining.push(part);
+        }
+    }
+
+    return {
+        body: ai36UniqueCandidate(bodies, 'Equipment column'),
+        lens: ai36UniqueCandidate(lenses, 'Equipment column'),
+        remaining
+    };
+}
+
+function ai36MarkdownShots(source) {
+    const shots = [];
+    const equipmentNotes = [];
+    const issues = [];
+
+    for (const section of ai36MarkdownSections(source)) {
+        if (!/shot list|shot cards|cinematic shots/i.test(section.heading))
+            continue;
+
+        const draft = '#' + section.heading + '\n' +
+            section.lines.join('\n');
+
+        const recovered = ai35Table(
+            draft,
+            (shot, cells, headers) => {
+                const names = headers.map(
+                    x => x.replace(/\*\*/g, '').trim().toLowerCase()
+                );
+
+                const equipmentIndex = names.indexOf('equipment');
+                const sceneIndex = names.indexOf('scene');
+
+                if (equipmentIndex < 0) return;
+
+                const raw = cells[equipmentIndex] || '';
+
+                if (!raw.trim()) return;
+
+                const equipment = ai36ShotEquipment(raw);
+
+                const label = sceneIndex >= 0
+                    ? cells[sceneIndex]
+                    : shot.text;
+
+                equipmentNotes.push({
+                    scene: label,
+                    equipment: raw,
+                    remaining: equipment.remaining
+                });
+
+                for (const key of ['body', 'lens']) {
+                    const candidate = equipment[key];
+
+                    if (candidate.ambiguous) {
+                        issues.push(
+                            label + ': multiple possible ' +
+                            key + ' assignments; review required.'
+                        );
+                        continue;
+                    }
+
+                    if (!candidate.value) continue;
+
+                    if (!shot.camera[key]) {
+                        shot.camera[key] = candidate.value;
+                    } else if (
+                        shot.camera[key].toLowerCase() !==
+                        candidate.value.toLowerCase()
+                    ) {
+                        issues.push(
+                            label + ': conflicting ' + key +
+                            ' assignment; explicit field retained.'
+                        );
+                    }
+                }
+            }
+        );
+
+        shots.push(...recovered);
+    }
+
+    return {shots, equipmentNotes, issues};
+}
+
+
+function ai36WithoutFences(source) {
+    const result = [];
+    let fence = null;
+
+    for (const raw of String(source || '').split(/\r?\n/)) {
+        const match = raw.trim().match(/^(`{3,}|~{3,})(.*)$/);
+
+        if (fence) {
+            if (match &&
+                match[1][0] === fence[0] &&
+                match[1].length >= fence.length &&
+                !match[2].trim()) {
+                fence = null;
+            }
+            continue;
+        }
+
+        if (match) {
+            fence = match[1];
+            result.push('');
+            continue;
+        }
+
+        result.push(raw);
+    }
+
+    return result.join('\n');
+}
+
+
+function ai36LegacySource(source, allowed = []) {
+    const result = [];
+    let block = '';
+
+    for (const raw of String(source || '').split(/\r?\n/)) {
+        const line = raw.trim();
+
+        const start = line.match(
+            /^\[\[(TITLE|DESCRIPTION|SHOTS|SHOTCARDS|CHECKLIST|CALENDAR)\]\]$/i
+        );
+
+        if (start) {
+            block = start[1].toUpperCase();
+
+            if (allowed.includes(block))
+                result.push(raw);
+
+            continue;
+        }
+
+        if (/^\[\[END\]\]$/i.test(line)) {
+            if (!block || allowed.includes(block))
+                result.push(raw);
+
+            block = '';
+            continue;
+        }
+
+        if (!block || allowed.includes(block))
+            result.push(raw);
+    }
+
+    return result.join('\n');
+}
+
+function ai36PlanDraft(source, today = ai36LocalDate()) {
+    if (ai32Incomplete(source))
+        throw Error(ai32ImportWarning());
+
+    const clean = ai36WithoutFences(source);
+    const metadata = ai36MarkdownMetadata(source);
+    const diagnostics = [];
+    const issues = [];
+
+    const hasBlock = name =>
+        ai33Lines(clean).some(
+            line => line.toUpperCase() === '[[' + name + ']]'
+        );
+
+    const record = (field, origin, count) => {
+        diagnostics.push({field, origin, count});
+    };
+
+    function metadataField(name, label, candidate, join) {
+        if (hasBlock(name)) {
+            const lines = ai33Block(clean, name);
+            const value = join ? lines.join(' ') : lines[0] || '';
+
+            record(label, 'Structured block', value ? 1 : 0);
+            return value;
+        }
+
+        if (candidate.ambiguous)
+            issues.push(label + ': multiple possible values.');
+
+        record(
+            label,
+            candidate.source || 'Not detected',
+            candidate.value ? 1 : 0
+        );
+
+        return candidate.value;
+    }
+
+    const title = metadataField(
+        'TITLE', 'Project title', metadata.title, false
+    );
+
+    const description = metadataField(
+        'DESCRIPTION', 'Project notes', metadata.description, true
+    );
+
+    let shots = [];
+    let equipmentNotes = [];
+
+    if (hasBlock('SHOTCARDS')) {
+        shots = ai33Block(clean, 'SHOTCARDS');
+        record('Shot cards', 'Structured block', shots.length);
+    } else {
+        const recovered = ai36MarkdownShots(source);
+
+        if (recovered.shots.length) {
+            shots = recovered.shots;
+            equipmentNotes = recovered.equipmentNotes;
+            issues.push(...recovered.issues);
+            record('Shot cards', 'Markdown table', shots.length);
+        } else {
+            const legacySource = ai36LegacySource(clean, ['SHOTS']);
+            const legacy = ai35Marked(legacySource);
+
+            shots = legacy.length
+                ? legacy
+                : ai31Candidates(legacySource, 'shots').map(
+                    text => text.replace(/\|/g, ' / ')
+                );
+
+            record(
+                'Shot cards',
+                shots.length ? 'Legacy extraction' : 'Not detected',
+                shots.length
+            );
+        }
+    }
+
+    record(
+        'Equipment information',
+        equipmentNotes.length ? 'Equipment column' : 'Not detected',
+        equipmentNotes.length
+    );
+
+    let checks = [];
+
+    if (hasBlock('CHECKLIST')) {
+        checks = ai33Block(clean, 'CHECKLIST').map(
+            x => x.replace(/^(?:[-*]\s+)?(?:\[[ xX]\]\s+)?/, '')
+        );
+
+        record('Checklist', 'Structured block', checks.length);
+    } else {
+        const existing = ai31Candidates(ai36LegacySource(clean), 'checklist');
+        const editing = ai36EditingCandidates(source);
+
+        checks = [...new Set([...existing, ...editing])];
+
+        record(
+            'Checklist',
+            existing.length && editing.length
+                ? 'Checklist and editing workflow'
+                : existing.length
+                    ? 'Checklist extraction'
+                    : editing.length
+                        ? 'Editing workflow'
+                        : 'Not detected',
+            checks.length
+        );
+    }
+
+    let events = [];
+
+    if (hasBlock('CALENDAR')) {
+        events = ai33Block(clean, 'CALENDAR');
+
+        record('Calendar events', 'Structured block', events.length);
+    } else {
+        const recovered = ai36MarkdownCalendar(source);
+
+        events = recovered.events.map(
+            e => [e.date, e.type, e.title, e.notes].join(' | ')
+        );
+
+        issues.push(...recovered.issues);
+
+        record(
+            'Calendar events',
+            events.length ? 'Production schedule' : 'Not detected',
+            events.length
+        );
+    }
+
+    const parsedEvents = [];
+
+    events = events.map((line, i) => {
+        try {
+            const event = ai34Event(line, i);
+            parsedEvents.push(event);
+
+            return [
+                event.date, event.type, event.title, event.notes
+            ].join(' | ');
+        } catch (error) {
+            issues.push(error.message);
+            return line;
+        }
+    });
+
+    const pastEvents = ai36PastEvents(parsedEvents, today);
+
+    if (pastEvents.length)
+        issues.push(
+            pastEvents.length +
+            ' calendar event(s) have past dates. Review before saving.'
+        );
+
+    let incompleteSettings = 0;
+
+    shots.forEach((line, i) => {
+        try {
+            const shot = ai33Shot(line);
+
+            if (['shutter', 'iso', 'wb'].some(
+                key => !shot.camera?.[key]
+            )) incompleteSettings++;
+        } catch (error) {
+            issues.push('Shot ' + (i + 1) + ': ' + error.message);
+        }
+    });
+
+    if (incompleteSettings)
+        issues.push(
+            incompleteSettings +
+            ' shot(s) have unspecified shutter, ISO or white balance.'
+        );
+
+    return {
+        title,
+        description,
+        shots,
+        checks,
+        events,
+        equipmentNotes,
+        diagnostics,
+        issues,
+        pastEvents,
+        incompleteSettings
+    };
+}
+
+
+function ai36DiagnosticMarkup(draft) {
+    const rows = draft.diagnostics.map(item => {
+        const label = item.field === 'Equipment information'
+            ? 'Markdown equipment rows'
+            : item.field;
+
+        return '<li><strong>' + esc(label) +
+            ':</strong> ' + esc(String(item.count)) +
+            ' — ' + esc(item.origin) + '</li>';
+    }).join('');
+
+    const warnings = draft.issues.length
+        ? '<div class="ai36-import-warnings">' +
+          '<h3>Review required</h3><ul>' +
+          draft.issues.map(issue =>
+              '<li>' + esc(issue) + '</li>'
+          ).join('') +
+          '</ul></div>'
+        : '';
+
+    const equipment = draft.equipmentNotes.length
+        ? '<details class="ai36-equipment-notes">' +
+          '<summary>Original equipment assignments (' +
+          esc(String(draft.equipmentNotes.length)) +
+          ')</summary>' +
+          '<p class="muted small-text">' +
+          'Reference information from the original response. ' +
+          'Accessories are not automatically assigned to camera fields.' +
+          '</p><ul>' +
+          draft.equipmentNotes.map(item =>
+              '<li><strong>' + esc(item.scene) +
+              ':</strong> ' + esc(item.equipment) +
+              '</li>'
+          ).join('') +
+          '</ul></details>'
+        : '';
+
+    return '<section class="panel ai36-import-diagnostics" ' +
+        'aria-label="Production plan extraction summary">' +
+        '<h3>Import summary</h3>' +
+        '<p class="muted small-text">' +
+        'Recovered locally from the source response. ' +
+        'Counts describe the initial draft. ' +
+        'Review and edit all fields before saving.' +
+        '</p>' +
+        '<ul>' + rows + '</ul>' +
+        warnings + equipment +
+        '<p class="muted small-text">' +
+        'No additional AI request. Nothing is saved until approved.' +
+        '</p></section>';
+}
+
 function ai33Draft(source=aiLast){if(aiBusy)return;if(ai32Incomplete(source)){toast(ai32ImportWarning(),true);return;}const linked=aiProjectApprovalScope(source);
     const associationCandidate=aiAssociationCandidate(
         source,arguments.length===0
@@ -625,7 +1369,7 @@ function ai33Draft(source=aiLast){if(aiBusy)return;if(ai32Incomplete(source)){to
         toast('The linked project no longer exists.',true);
         return;
     }
-    const shots=ai35Marked(source);const markedChecks=ai33Block(source,'CHECKLIST');const checks=markedChecks.length?markedChecks.map(x=>x.replace(/^(?:[-*]\s+)?(?:\[[ xX]\]\s+)?/,'')):ai31Candidates(source,'checklist');const events=ai33Block(source,'CALENDAR').map((line,i)=>{try{const e=ai34Event(line,i);return [e.date,e.type,e.title,e.notes].join(' | ');}catch{return line;}});const plain=ai31Candidates(source,'shots');const title=ai33Block(source,'TITLE')[0]||'';const desc=ai33Block(source,'DESCRIPTION').join(' ');openModal('Review production plan',`<p class="muted">Create a new project, add tasks to an existing one, or add calendar events only. Review every line before saving. Nothing is sent to OpenAI.</p><div class="form-field"><label>Destination</label><select name="destination">${aiProjectApprovalOptions(linked,true)}</select></div>${aiAssociationControls(associationCandidate)}${field('New project title','title',title)}${selectField('New project format','type',types,types[0])}${field('New project target publish date (optional)','date','','date')}${field('New project notes','description',desc,'textarea')}<p class="muted small-text">For an existing project, title, format, publish date and notes above are ignored. Plain descriptions and legacy 8-column shots are accepted. Expanded shots use the order below; leave unknown values blank. All values are recommendations, not measured exposure.</p>${field('Shots: '+ai35Order,'shots',(shots.length?shots:plain.map(x=>x.replace(/\|/g,' / '))).join('\n'),'textarea').replace('maxlength="10000"','maxlength="120000"')}${field('Checklist (one item per line)','checklist',checks.join('\n'),'textarea')}<p class="muted small-text">Calendar rows: YYYY-MM-DD | Filming, Editing, Publishing, Planning, Rest / Recovery or Other | title | notes. Common AI categories are normalized; check the dates, titles and categories before saving. No dates are guessed.</p>${field('Calendar events (optional)','events',events.join('\n'),'textarea')}<button type="button" class="btn ghost small" id="ai34-normalize">Normalize calendar rows</button>`,async f=>{try{const dest=f.destination;
+    const draft=ai36PlanDraft(source);const {shots,checks,events,title,description:desc}=draft;openModal('Review production plan',`<p class="muted">Create a new project, add tasks to an existing one, or add calendar events only. Review every line before saving. Nothing is sent to OpenAI.</p><div class="form-field"><label>Destination</label><select name="destination">${aiProjectApprovalOptions(linked,true)}</select></div>${aiAssociationControls(associationCandidate)}${ai36DiagnosticMarkup(draft)}${field('New project title','title',title)}${selectField('New project format','type',types,types[0])}${field('New project target publish date (optional)','date','','date')}${field('New project notes','description',desc,'textarea')}<p class="muted small-text">For an existing project, title, format, publish date and notes above are ignored. Plain descriptions and legacy 8-column shots are accepted. Expanded shots use the order below; leave unknown values blank. All values are recommendations, not measured exposure.</p>${field('Shots: '+ai35Order,'shots',shots.join('\n'),'textarea').replace('maxlength="10000"','maxlength="120000"')}${field('Checklist (one item per line)','checklist',checks.join('\n'),'textarea')}<p class="muted small-text">Calendar rows: YYYY-MM-DD | Filming, Editing, Publishing, Planning, Rest / Recovery or Other | title | notes. Common AI categories are normalized; check the dates, titles and categories before saving. No dates are guessed.</p>${field('Calendar events (optional)','events',events.join('\n'),'textarea')}<button type="button" class="btn ghost small" id="ai34-normalize">Normalize calendar rows</button>`,async f=>{try{const dest=f.destination;
     if(!dest)throw Error('Select a destination before saving.');
     if(linked&&dest!==linked)
         throw Error('Choose the linked project.');if(!['new','calendar'].includes(dest)&&!state.projects.some(p=>p.id===dest&&p.archived!==true))throw Error('Project is unavailable or archived.');if(dest==='new'&&(!f.title.trim()||!types.includes(f.type)||f.date&&!ai33Date(f.date)))throw Error('Enter a valid project title, format and optional date.');const shots=dest==='calendar'?[]:ai33Lines(f.shots).map(ai33Shot),checks=dest==='calendar'?[]:ai33Lines(f.checklist),events=ai33Lines(f.events).map(ai33Event);const canonical=events.map(e=>[e.date,e.type,e.title,e.notes].join(' | ')).join('\n');if(ai33Lines(f.events).join('\n')!==ai33Lines(canonical).join('\n')){$('#modal-fields [name=events]').value=canonical;ai34ModalMessage('Calendar rows normalized. Review the changes, then click Save again.',false);return false;}if(shots.length>60||checks.length>60||events.length>60||checks.some(x=>x.length>500))throw Error('Limit each section to 60 items and checklist lines to 500 characters.');if(dest!=='new'&&!shots.length&&!checks.length&&!events.length)throw Error('Add at least one item.');const projectId=dest==='new'?uid():dest;const association=aiAssociationIntent(associationCandidate,f.associate,projectId);const name=dest==='new'?f.title.trim():state.projects.find(p=>p.id===dest)?.title||'Calendar';if(!confirm(`Save ${dest==='new'?'new project '+name:name} with up to ${shots.length} shots, ${checks.length} checklist items and ${events.length} calendar events? Exact duplicate tasks/events will be skipped.${association?'\nAlso associate conversation: '+associationCandidate.title+'?':''}`))return false;const ok=await update(s=>{if(dest==='new')s.projects.push({id:projectId,title:name,type:f.type,status:'Planning',date:f.date,description:f.description,shots:[],checklist:[]});const p=s.projects.find(p=>p.id===projectId);if(p){for(const t of shots){if(!p.shots.some(x=>x.text.trim().toLowerCase()===t.text.toLowerCase()))p.shots.push({...t,id:uid(),done:false});}for(const text of checks){if(!p.checklist.some(x=>x.text.trim().toLowerCase()===text.toLowerCase()))p.checklist.push({id:uid(),text,done:false});}}for(const ev of events){
@@ -734,11 +1478,11 @@ const ai35Order='description | focal length | fps | shutter | aperture | lightin
 const ai35Technical=ai33Fields.map(([k])=>k).filter(k=>!['lighting','movement','duration'].includes(k));
 function ai35Serialize(t){if(!t.camera)return t.text.replace(/\|/g,' / ');return [t.text,...ai33Fields.map(([k])=>t.camera[k]||'')].map(x=>String(x).replace(/\|/g,' / ').replace(/[\r\n]+/g,' ')).join(' | ');}
 function ai35Marked(source){const cards=ai33Block(source,'SHOTCARDS');if(cards.length)return cards;return ai35Table(source);}
-function ai35Table(source){const lines=ai31Lines(source),out=[];let shotSection=false;
+function ai35Table(source,onRow=null){const lines=ai31Lines(source),out=[];let shotSection=false;
  const names={shot:'text',description:'text','shot description':'text','shot name':'text',subject:'text','focal length':'focal',focal:'focal','frame rate':'fps',fps:'fps','shutter speed':'shutter',shutter:'shutter',aperture:'aperture','lighting setup':'lighting',lighting:'lighting','camera movement':'movement',movement:'movement','clip duration':'duration',duration:'duration','notes / duration':'duration','camera body':'body',camera:'body',lens:'lens',resolution:'resolution',iso:'iso','white balance':'wb',wb:'wb','color profile':'profile','colour profile':'profile','focus mode':'focus',focus:'focus','af mode':'focus',stabilization:'stabilization',orientation:'orientation','recording orientation':'orientation',preset:'preset','camera preset':'preset','exposure compensation':'exposure','nd filter':'nd',nd:'nd'};
  for(let i=0;i<lines.length-1;i++){const l=lines[i].trim();if(/^#{1,6}\s|^\*\*[^*]+\*\*:?$/.test(l)){shotSection=/shot list|shot cards|cinematic shots/i.test(l);}
   if(!l.includes('|')||!ai31Separator(lines[i+1]))continue;const headers=ai31Cells(l).map(x=>names[x.toLowerCase().replace(/\*\*/g,'').trim()]||'');if(!headers.includes('focal')&&!headers.includes('fps')&&!headers.includes('shutter'))continue;
-  let j=i+2;for(;j<lines.length&&lines[j].trim().startsWith('|');j++){const cells=ai31Cells(lines[j]);if(cells.length!==headers.length)break;const t={text:'',camera:{}};headers.forEach((k,n)=>{if(!k)return;const v=cells[n].replace(/\*\*/g,'').trim();if(k==='text'&&!/^\d+$/.test(v))t.text=v;else if(k!=='text')t.camera[k]=v;});if(!t.text)t.text=t.camera.movement||'';if(!t.text&&shotSection)t.text='Shot '+(out.length+1);if(t.text&&Object.values(t.camera).some(Boolean))out.push(ai35Serialize(t));}i=j-1;
+  let j=i+2;for(;j<lines.length&&lines[j].trim().startsWith('|');j++){const cells=ai31Cells(lines[j]);if(cells.length!==headers.length)break;const t={text:'',camera:{}};headers.forEach((k,n)=>{if(!k)return;const v=cells[n].replace(/\*\*/g,'').trim();if(k==='text'&&!/^\d+$/.test(v))t.text=v;else if(k!=='text')t.camera[k]=v;});if(!t.text)t.text=t.camera.movement||'';if(!t.text&&shotSection)t.text='Shot '+(out.length+1);if(t.text&&Object.values(t.camera).some(Boolean)){if(onRow)onRow(t,cells,ai31Cells(l));out.push(ai35Serialize(t));}}i=j-1;
  }return out;}
 function ai35PresetTools(prefix,previous=null){const presets=state.presets||[];return `<div class="ai35-preset-tools"><label for="${prefix}-preset">Apply a saved camera preset</label><select id="${prefix}-preset"><option value="">Choose preset…</option>${presets.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select><button type="button" class="btn ghost small" id="${prefix}-apply">Apply preset</button>${previous?`<button type="button" class="btn ghost small" id="${prefix}-previous">Copy settings from previous shot</button>`:''}<p class="muted small-text">Applies nonempty technical settings to this draft only. Lighting, movement and clip duration stay unchanged.</p></div>`;}
 function ai35BindPreset(prefix,inputName,previous=null){const assign=values=>{for(const k of ai35Technical){const el=$('#f-'+inputName+k);if(el&&typeof values[k]==='string'&&values[k].trim())el.value=values[k].slice(0,250);}};const apply=$('#'+prefix+'-apply');if(apply)apply.onclick=()=>{if(saving)return;const p=(state.presets||[]).find(x=>x.id===$('#'+prefix+'-preset').value);if(!p){ai34ModalMessage('Choose a saved camera preset.');return;}if(!confirm('Apply nonempty preset settings to this draft, replacing matching fields?'))return;const values={...p,body:p.camera,preset:p.name};assign(values);ai34ModalMessage('Preset applied to draft. Save to keep it.',false);};const prev=$('#'+prefix+'-previous');if(prev)prev.onclick=()=>{if(saving)return;if(!previous?.camera||!ai35Technical.some(k=>previous.camera[k])){ai34ModalMessage('Previous shot has no technical settings.');return;}if(confirm('Copy nonempty technical settings from the previous shot into this draft?')){assign(previous.camera);ai34ModalMessage('Previous settings copied to draft.',false);}};}
