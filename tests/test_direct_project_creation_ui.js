@@ -112,6 +112,17 @@ function fixture({
         types: ['YouTube video'],
         ai33Date: date => /^\d{4}-\d{2}-\d{2}$/.test(date),
         ai35ApprovalRows: () => [],
+        ai36PlanDraft: () => ({
+            title: '',
+            description: '',
+            shots: [],
+            checks: [],
+            events: [],
+            diagnostics: [],
+            issues: [],
+            equipmentNotes: []
+        }),
+        ai36DiagnosticMarkup: () => '',
         ai35Marked: () => [],
         ai33Block: () => [],
         ai31Candidates: () => [],
