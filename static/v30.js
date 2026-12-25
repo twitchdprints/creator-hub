@@ -27,6 +27,30 @@ function ai32CleanAnswer(source) {
     .join('\n');
 }
 
+
+function ai32IncompleteReason(reason) {
+  switch(reason) {
+    case 'max_output_tokens':
+      return 'AI output token budget reached.';
+    case 'content_filter':
+      return 'Provider content filtering interrupted the response.';
+    case 'local_character_limit':
+      return 'Application response character limit reached.';
+    case 'provider_not_completed':
+      return 'Provider did not complete the response.';
+    default:
+      return 'Incomplete response: reason unavailable.';
+  }
+}
+
+function ai32ExportAnswer(turn) {
+  if (!ai32Incomplete(turn.answer)) return turn.answer;
+  return ai32CleanAnswer(turn.answer)
+    + '\n\nDiagnostic: ' + ai32IncompleteReason(turn.incompleteReason)
+    + '\n\nLegacy import-safety marker (not a diagnosis):'
+    + '\n[Response reached output limit.]';
+}
+
 function ai32ImportWarning() {
   return 'Incomplete response. Request a complete plan or use a manually reviewed draft.';
 }
@@ -75,8 +99,21 @@ let aiProjectRestored=false;
 
 function aiProjectRemember(id){
     try{
-        if(id)sessionStorage.setItem('unbound.assistant.open',id);
-        else sessionStorage.removeItem('unbound.assistant.open');
+        if(id){
+            sessionStorage.setItem('unbound.assistant.open',id);
+            if(aiProjectScope===id){
+                sessionStorage.setItem(
+                    'unbound.assistant.selection',
+                    JSON.stringify({
+                        projectId:id,
+                        chatId:ai32Id||''
+                    })
+                );
+            }
+        }else{
+            sessionStorage.removeItem('unbound.assistant.open');
+            sessionStorage.removeItem('unbound.assistant.selection');
+        }
     }catch{}
 }
 
@@ -86,7 +123,35 @@ function aiProjectRestore(r){
     try{
         const id=r.startsWith('project/')?r.slice(8):'';
         if(id&&sessionStorage.getItem('unbound.assistant.open')===id){
-            if(aiProjectSwitch(id))aiProjectOpen=true;
+            if(!state.projects.some(
+                p=>p.id===id&&p.archived!==true
+            ))return;
+
+            let selection=null;
+            try{
+                selection=JSON.parse(
+                    sessionStorage.getItem(
+                        'unbound.assistant.selection'
+                    )||'null'
+                );
+            }catch{}
+
+            if(aiProjectSwitch(id)){
+                aiProjectOpen=true;
+
+                if(selection?.projectId===id){
+                    if(selection.chatId===''){
+                        ai32Id='';
+                    }else if(ai32Chats().some(
+                        c=>c.id===selection.chatId
+                    )){
+                        ai32Id=selection.chatId;
+                    }
+                }
+
+                ai32Sync();
+                aiProjectRemember(id);
+            }
         }
     }catch{}
 }
@@ -133,6 +198,7 @@ function aiProjectBanner(inProject){
 function aiProjectPanel(id){
     if(!aiProjectOpen||aiProjectScope!==id||
        !state.projects.some(p=>p.id===id))return '';
+    aiProjectRemember(id);
     return `<div id="unbound-project-assistant"
         tabindex="-1">${aiPage(true)}</div>`;
 }
@@ -146,6 +212,7 @@ document.addEventListener('click',e=>{
         aiProjectToggle(aiProjectScope);
     if(b.id==='ai-project-general'&&aiProjectSwitch('')){
         aiProjectOpen=false;
+        aiProjectRemember('');
         render();
     }
 });
@@ -157,7 +224,7 @@ function ai32Options(){const q=ai32Search.trim().toLowerCase();const cs=ai32Chat
 function ai32Toolbar(){return `<section class="panel ai32-history"><div class="panel-head"><h2>Saved conversations</h2><button type="button" class="btn primary small" id="ai32-new" ${aiBusy?'disabled':''}>+ New chat</button></div><div class="ai32-controls"><input id="ai32-search" aria-label="Search conversations" placeholder="Search titles or messages…" value="${esc(ai32Search)}"><select id="ai32-choose" aria-label="Choose conversation" ${aiBusy?'disabled':''}>${ai32Options()}</select></div><div class="card-bottom"><button type="button" class="btn ghost small" id="ai32-rename" ${!ai32Current()||aiBusy?'disabled':''}>Rename</button><button type="button" class="btn ghost small" id="ai32-export" ${!aiHistory.length||aiBusy?'disabled':''}>Export Markdown</button><button type="button" class="btn danger small" id="ai32-delete" ${!ai32Current()||aiBusy?'disabled':''}>Delete chat</button></div><p class="muted small-text">${(state.ai_chats||[]).length}/60 total conversations · up to 40 turns per chat. Chats are saved in the workspace and its backups. The last four turns may be sent with consent when asking follow-up questions.${ai32Unsaved?' Latest response was NOT saved: export or save as report before refreshing.':''}</p></section>`;}
 function ai32Select(id){if(aiBusy)return;if(ai32Unsaved&&!confirm('This response is not saved. Discard the unsaved conversation view?')){render();return;}ai32Id=id;ai32Draft='';ai32Unsaved=false;aiQuestion='';aiExperiment='';aiNotes=false;ai32Sync();render();}
 function ai32Rename(){const c=ai32Current();if(!c||aiBusy)return;openModal('Rename conversation',field('Title','title',c.title,'text',true),async f=>{const title=f.title.trim();if(!title||title.length>160){toast('Use a title of 1–160 characters.',true);return false;}return update(s=>{const t=s.ai_chats.find(x=>x.id===c.id);if(t)t.title=title;},'Conversation renamed.');});}
-function ai32Export(){if(!aiHistory.length)return;const c=ai32Current(),title=c?.title||'Unbound AI conversation';const text='# '+title+'\n\n'+aiHistory.map(h=>'## You — '+(aiModes[h.mode]||h.mode)+'\n\n'+h.question+'\n\n## Creator assistant\n\n'+h.answer).join('\n\n---\n\n');const url=URL.createObjectURL(new Blob([text],{type:'text/markdown;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download=(title.replace(/[^a-zA-Z0-9_-]+/g,'-').slice(0,80)||'creator-chat')+'.md';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+function ai32Export(){if(!aiHistory.length)return;const c=ai32Current(),title=c?.title||'Unbound AI conversation';const text='# '+title+'\n\n'+aiHistory.map(h=>'## You — '+(aiModes[h.mode]||h.mode)+'\n\n'+h.question+'\n\n## Creator assistant\n\n'+ai32ExportAnswer(h)).join('\n\n---\n\n');const url=URL.createObjectURL(new Blob([text],{type:'text/markdown;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download=(title.replace(/[^a-zA-Z0-9_-]+/g,'-').slice(0,80)||'creator-chat')+'.md';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 function ai32Costs(x){const el=$('#ai32-cost');if(!el)return;ai32Status=x;const rates=state.ai_rates||[];let total=0,unpriced=0,unknown=0;const rows=(x.usageByModel||[]).map(m=>{const rate=rates.find(r=>r.model===m.model);const cost=rate?m.inputTokens*Number(rate.input)/1e6+m.outputTokens*Number(rate.output)/1e6:null;if(cost===null)unpriced++;else total+=cost;unknown+=m.unreported;return `<div class="ai32-cost-row"><span>${esc(m.model)} · ${m.inputTokens.toLocaleString()} in / ${m.outputTokens.toLocaleString()} out</span><strong>${cost===null?'Set rates':'$'+cost.toFixed(4)}</strong></div>`;});el.innerHTML=`<div class="ai32-cost-row"><strong>Estimated monthly cost (USD)</strong><strong>${rows.length&&unpriced===rows.length?'Not configured':'$'+total.toFixed(4)}${unpriced&&unpriced!==rows.length?' (partial)':''}</strong></div>${rows.join('')||'<p class="muted">No recorded usage this month.</p>'}<p class="muted small-text">${unknown?unknown+' request(s) without reported token counts. ':''}Based on manually entered rates and reported tokens; excludes caching discounts, other charges and unreported usage. Not your actual OpenAI bill.</p>`;}
 function ai32Rates(){if(aiBusy)return;const models=[...new Set([ai32Status?.model,...(ai32Status?.usageByModel||[]).map(x=>x.model),...(state.ai_rates||[]).map(x=>x.model)].filter(Boolean))];if(!models.length){toast('Refresh AI connection status first.',true);return;}openModal('API cost rates (USD per million tokens)',`<p class="muted">Enter current input and output rates from your OpenAI pricing page. Leave both blank for a model to omit its estimate. These do not change billing or request limits.</p>${models.map((m,i)=>{const r=state.ai_rates.find(x=>x.model===m);return `<h3>${esc(m)}</h3><div class="form-field"><label>Input USD / million</label><input type="number" min="0" max="100000" step="any" name="in${i}" value="${esc(r?.input||'')}"></div><div class="form-field"><label>Output USD / million</label><input type="number" min="0" max="100000" step="any" name="out${i}" value="${esc(r?.output||'')}"></div>`;}).join('')}`,async f=>{const next=[];for(let i=0;i<models.length;i++){const a=String(f['in'+i]??'').trim(),b=String(f['out'+i]??'').trim();if(!a&&!b)continue;if(!a||!b||![a,b].every(v=>Number.isFinite(Number(v))&&Number(v)>=0&&Number(v)<=100000)){toast('Enter both nonnegative rates, or leave both blank.',true);return false;}next.push({id:state.ai_rates.find(r=>r.model===models[i])?.id||uid(),model:models[i],input:a,output:b});}return update(s=>s.ai_rates=next,'Cost rates saved.');});}
 
@@ -185,7 +252,7 @@ function ai32ConversationMarkup(){
             <strong class="ai-accent">Creator's Assistant</strong>
             <div class="ai-answer ai31-formatted">
                 ${ai31Markdown(ai32CleanAnswer(h.answer))}
-                ${ai32Incomplete(h.answer)?'<p class="muted" role="status">Incomplete response. Continue the conversation before importing.</p>':''}
+                ${ai32Incomplete(h.answer)?'<p class="muted" role="status">'+esc(ai32IncompleteReason(h.incompleteReason))+' Continue the conversation before importing.</p>':''}
             </div>`;
 
         return latest
@@ -292,14 +359,94 @@ function aiProjectApprovalOptions(linked,plan=false){
         `<option value="${esc(p.id)}" ${linked?'selected':''}>${esc(p.title)}</option>`
     ).join('');
 
-    return (!linked&&plan
-        ? '<option value="new">Create new project</option><option value="calendar">Calendar only</option>'
-        : '')+options;
+    if(linked)return options;
+    const placeholder='<option value="" disabled selected>Select a destination…</option>';
+    return placeholder+
+        '<option value="new">Create new project</option>'+
+        (plan?'<option value="calendar">Calendar only</option>':'')+
+        options;
+}
+
+function aiAssociationCandidate(source,fromCurrent){
+    if(!fromCurrent||!source||aiProjectScope)return null;
+    const chat=ai32Current();
+    if(!chat||chat.projectId||ai32Unsaved||aiBusy)return null;
+    if(ai32Turns(chat).at(-1)?.answer!==source)return null;
+    return {
+        id:chat.id,
+        title:chat.title,
+        snapshot:JSON.stringify(chat)
+    };
+}
+
+function aiAssociationControls(candidate){
+    if(!candidate)return '';
+    return `<div class="form-field">
+        <label><input type="checkbox"
+            id="ai-associate-chat"
+            name="associate" value="yes">
+            Associate this conversation with the project
+        </label>
+        <p class="muted small-text">
+            ${esc(candidate.title)} will move from General
+            to the selected project's Creator's Assistant.
+            Conversation history is preserved.
+        </p>
+    </div>`;
+}
+
+function aiAssociationBind(destination){
+    const checkbox=$('#ai-associate-chat');
+    if(!checkbox||!destination)return;
+    const sync=()=>{
+        checkbox.disabled=!destination.value||
+            destination.value==='calendar';
+        if(checkbox.disabled)checkbox.checked=false;
+    };
+    destination.addEventListener('change',sync);
+    sync();
+}
+
+function aiAssociationIntent(candidate,requested,projectId,unchanged=true){
+    if(requested!=='yes')return null;
+    if(!candidate||!unchanged||!projectId||
+        projectId==='calendar'||aiProjectScope||
+        aiBusy||ai32Unsaved){
+        throw Error('Conversation cannot be associated. Review the saved conversation or deselect association.');
+    }
+    const chat=ai32Current();
+    if(!chat||chat.id!==candidate.id||chat.projectId||
+        JSON.stringify(chat)!==candidate.snapshot){
+        throw Error('Conversation changed. Reopen the review before associating it.');
+    }
+    return {chatId:chat.id,projectId};
+}
+
+function aiAssociationApply(workspace,intent){
+    if(!intent)return;
+    workspace.ai_chats.find(
+        c=>c.id===intent.chatId
+    ).projectId=intent.projectId;
+}
+
+function aiAssociationOpen(intent){
+    if(!intent)return;
+    if(!aiProjectSwitch(intent.projectId))return;
+    ai32Id=intent.chatId;
+    ai32Sync();
+    aiProjectOpen=true;
+    aiProjectRemember(intent.projectId);
+    go('project/'+intent.projectId);
+    render();
 }
 
 function aiApproval(source=aiLast){
+ if(aiBusy)return;
  if(ai32Incomplete(source)){toast(ai32ImportWarning(),true);return;}
  const linked=aiProjectApprovalScope(source);
+ const associationCandidate=aiAssociationCandidate(
+     source,arguments.length===0
+ );
  if(linked&&state.projects.some(
         p=>p.id===linked&&p.archived===true
     )){
@@ -310,9 +457,14 @@ function aiApproval(source=aiLast){
     toast('The linked project no longer exists.',true);
     return;
  }
- if(!state.projects.length){toast('Create a project first.',true);return;}
- openModal('Review and approve project tasks',`<p class="muted">Shot lists and checklists are extracted separately. Camera fields are populated from structured AI output when available; review before saving. Select and edit only the items you want. Nothing is added until Save and confirmation.</p><div class="form-field"><label for="ai-ap-project">Project</label><select id="ai-ap-project" name="project">${aiProjectApprovalOptions(linked)}</select></div><div class="form-field"><label for="ai-ap-kind">Task type</label><select id="ai-ap-kind" name="kind"><option value="shots">Shot list</option><option value="checklist">Filming checklist</option></select></div><details ${source?'':'open'}><summary>Edit or paste source text</summary><textarea id="ai-ap-source" rows="6" aria-label="Source text">${esc(source)}</textarea><label><input type="checkbox" id="ai-ap-manual"> Treat unclassified lines as manual task candidates</label><button type="button" class="btn ghost small" id="ai-ap-rebuild">Rebuild selection</button></details><div class="card-bottom" style="flex-wrap:wrap"><button type="button" class="btn ghost small" id="ai-ap-all">Select all</button><button type="button" class="btn ghost small" id="ai-ap-none">Deselect all</button><span class="muted" id="ai-ap-count" role="status"></span></div><div id="ai-ap-items" style="max-height:42vh;overflow:auto"></div>`,async f=>{
+ // Track the source used to build the reviewed task rows.
+ let lastBuiltSource=null;
+
+ // General task review can create its own project.
+ openModal('Review and approve project tasks',`<p class="muted">Shot lists and checklists are extracted separately. Camera fields are populated from structured AI output when available; review before saving. Select and edit only the items you want. Nothing is added until Save and confirmation.</p><div class="form-field"><label for="ai-ap-project">Project</label><select id="ai-ap-project" name="project">${aiProjectApprovalOptions(linked)}</select></div>${linked?'':`<fieldset id="ai-ap-new-project" hidden disabled><legend>New project details</legend>${field('Project title','title','')}${selectField('Content type','type',types,types[0])}${field('Target publish date (optional)','date','','date')}${field('Description / creative notes','description','','textarea')}</fieldset>`}${aiAssociationControls(associationCandidate)}<div class="form-field"><label for="ai-ap-kind">Task type</label><select id="ai-ap-kind" name="kind"><option value="shots">Shot list</option><option value="checklist">Filming checklist</option></select></div><details ${source?'':'open'}><summary>Edit or paste source text</summary><textarea id="ai-ap-source" rows="6" aria-label="Source text">${esc(source)}</textarea><label><input type="checkbox" id="ai-ap-manual"> Treat unclassified lines as manual task candidates</label><button type="button" class="btn ghost small" id="ai-ap-rebuild">Rebuild selection</button></details><div class="card-bottom" style="flex-wrap:wrap"><button type="button" class="btn ghost small" id="ai-ap-all">Select all</button><button type="button" class="btn ghost small" id="ai-ap-none">Deselect all</button><span class="muted" id="ai-ap-count" role="status"></span></div><div id="ai-ap-items" style="max-height:42vh;overflow:auto"></div>`,async f=>{
  if(ai32Incomplete($('#ai-ap-source').value)){toast(ai32ImportWarning(),true);return false;}
+ if(!f.project){toast('Select a project destination before saving.',true);return false;}
+ if(!['shots','checklist'].includes(f.kind)){toast('Choose a valid task type.',true);return false;}
  const rows=Array.from($('#ai-ap-items').querySelectorAll('.ai-ap-row'));const lines=rows.filter(row=>row.querySelector('input').checked).map(row=>row);
  let tasks;try{tasks=lines.map(row=>ai35ReadRow(row,f.kind));}catch(e){toast(e.message,true);return false;}
  if(!tasks.length||tasks.length>100){toast('Select 1–100 nonempty items, each at most 500 characters.',true);return false;}
@@ -320,15 +472,77 @@ function aiApproval(source=aiLast){
     toast('Choose the linked project.',true);
     return false;
  }
- if(!state.projects.some(p=>p.id===f.project&&p.archived!==true)||!['shots','checklist'].includes(f.kind)){toast('Choose a valid project and task type.',true);return false;}
- const target=state.projects.find(p=>p.id===f.project);const existing=new Set(target[f.kind].map(t=>t.text.trim().toLowerCase()));const unique=tasks.filter(x=>{const key=x.text.toLowerCase();if(existing.has(key))return false;existing.add(key);return true;});
- if(!unique.length){toast('All selected items already exist in this list.',true);return false;}
- if(!confirm('Add '+unique.length+' reviewed tasks to '+target.title+'? '+(lines.length-unique.length)+' exact duplicates skipped.'))return false;
- return update(s=>s.projects.find(p=>p.id===f.project)[f.kind].push(...unique.map(t=>({...t,id:uid(),done:false}))), 'Approved tasks saved.');
+ const creating=f.project==='new'&&!linked;
+ const target=creating?null:state.projects.find(p=>p.id===f.project&&p.archived!==true);
+ if(!creating&&!target){toast('Choose an active project.',true);return false;}
+ const title=creating?(f.title||'').trim():target.title;
+ if(creating&&(!title||!types.includes(f.type)||(f.date&&!ai33Date(f.date)))){
+     toast('Enter a valid project title, format and optional date.',true);
+     return false;
+ }
+ const existing=new Set(creating?[]:target[f.kind].map(t=>t.text.trim().toLowerCase()));
+ const unique=tasks.filter(x=>{
+     const key=x.text.trim().toLowerCase();
+     if(existing.has(key))return false;
+     existing.add(key);
+     return true;
  });
+ if(!unique.length){toast('All selected items already exist in this list.',true);return false;}
+ const projectId=creating?uid():target.id;
+ let association;
+ try{
+     const originalSource=source.replace(/\r\n/g,'\n');
+     const unchanged=$('#ai-ap-source').value.replace(/\r\n/g,'\n')===
+         originalSource&&lastBuiltSource===originalSource;
+     association=aiAssociationIntent(
+         associationCandidate,f.associate,projectId,unchanged
+     );
+ }catch(e){toast(e.message,true);return false;}
+ const action=creating?'Create new project '+title+' with ':'Add tasks to '+title+': ';
+ const associationNotice=association
+     ? '\nAlso associate conversation: '+associationCandidate.title+'?'
+     : '';
+ if(!confirm(action+unique.length+' reviewed tasks? '+(lines.length-unique.length)+' exact duplicates skipped.'+associationNotice))return false;
+ const items=unique.map(t=>({...t,id:uid(),done:false}));
+ const ok=await update(s=>{
+     if(creating){
+         s.projects.push({
+             id:projectId,
+             title,
+             type:f.type,
+             status:'Planning',
+             date:f.date||'',
+             description:f.description||'',
+             shots:f.kind==='shots'?items:[],
+             checklist:f.kind==='checklist'?items:[]
+         });
+     }else{
+         s.projects.find(p=>p.id===projectId)[f.kind].push(...items);
+     }
+     aiAssociationApply(s,association);
+ },creating?'Project and approved tasks saved.':'Approved tasks saved.',null,association,()=>{
+     if(association)aiAssociationOpen(association);
+     else if(creating)go('project/'+projectId);
+ });
+ if(ok&&association)aiAssociationOpen(association);
+ else if(ok&&creating)go('project/'+projectId);
+ return ok;
+ });
+ const project=$('#ai-ap-project'),newFields=$('#ai-ap-new-project');
+ if(associationCandidate)aiAssociationBind(project);
+ if(newFields){
+     const sync=()=>{
+         const creating=project.value==='new';
+         newFields.hidden=!creating;
+         newFields.disabled=!creating;
+     };
+     project.addEventListener('change',sync);
+     sync();
+ }
  const list=$('#ai-ap-items'),kind=$('#ai-ap-kind');const boxes=()=>Array.from(list.querySelectorAll('input[type=checkbox]'));
  const refresh=()=>{$('#ai-ap-count').textContent=boxes().filter(x=>x.checked).length+' of '+boxes().length+' selected';};
- let lastKind=kind.value;const build=()=>{lastKind=kind.value;if(ai32Incomplete($('#ai-ap-source').value)){list.textContent=ai32ImportWarning();refresh();return;}const lines=ai35ApprovalRows($('#ai-ap-source').value,kind.value,$('#ai-ap-manual').checked);list.innerHTML=lines.map((x,i)=>ai35Row(x,i,kind.value)).join('')||'<p class="muted">No matching tasks. Paste a shot list or checklist, or enable manual candidates and rebuild.</p>';refresh();};
+ let lastKind=kind.value;const build=()=>{lastKind=kind.value;
+ lastBuiltSource=$('#ai-ap-source').value.replace(/\r\n/g,'\n');if(ai32Incomplete($('#ai-ap-source').value)){list.textContent=ai32ImportWarning();refresh();return;}const lines=ai35ApprovalRows($('#ai-ap-source').value,kind.value,$('#ai-ap-manual').checked);list.innerHTML=lines.map((x,i)=>ai35Row(x,i,kind.value)).join('')||'<p class="muted">No matching tasks. Paste a shot list or checklist, or enable manual candidates and rebuild.</p>';refresh();};
  const select=checked=>{boxes().forEach(x=>x.checked=checked);refresh();};
  $('#ai-ap-all').onclick=()=>select(true);$('#ai-ap-none').onclick=()=>select(false);$('#ai-ap-rebuild').onclick=()=>{if(confirm('Rebuild candidates? Current edits and selections will be cleared.'))build();};kind.onchange=()=>{if(!boxes().length||confirm('Switch task type? Current edits and selections will be cleared.'))build();else kind.value=lastKind;};list.addEventListener('change',refresh);build();
 }
@@ -351,9 +565,10 @@ document.addEventListener('submit',async e=>{
  aiBusy=true;let notice='';const button=e.target.querySelector('button[type=submit]');button.disabled=true;button.textContent='Generating…';$('#ai-result').textContent='Waiting for AI response…';
  for(const id of ['ai32-new','ai32-choose','ai32-rename','ai32-delete','ai32-export','ai-clear']){const el=$('#'+id);if(el)el.disabled=true;}
  try{const r=await fetch('/api/ai/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const x=await r.json();if(!r.ok)throw Error(x.error||'AI request failed');if(!loaded)return;
- ai32Id=ident;aiQuestion='';aiLast=x.answer+(x.incomplete?'\n[Response reached output limit.]':'');aiHistory.push({question:q,answer:aiLast,mode});ai32Unsaved=true;
- if(x.chatSaved){const expected=aiHistory.length;await load();if(!loaded)return;const saved=ai32Turns(ai32Current());if(saved.length>=expected&&saved.at(-1)?.question===q&&saved.at(-1)?.answer===aiLast){ai32Unsaved=false;ai32Draft='';ai32Sync();}}
+ ai32Id=ident;aiQuestion='';aiLast=x.answer+(x.incomplete?'\n[Response reached output limit.]':'');aiHistory.push({question:q,answer:aiLast,mode,...(x.incomplete&&x.incompleteReason?{incompleteReason:x.incompleteReason}:{})});ai32Unsaved=true;
+ if(x.chatSaved){const expected=aiHistory.length;await load();if(!loaded)return;const saved=ai32Turns(ai32Current());if(saved.length>=expected&&saved.at(-1)?.question===q&&saved.at(-1)?.answer===aiLast&&saved.at(-1)?.incompleteReason===aiHistory.at(-1)?.incompleteReason){ai32Unsaved=false;ai32Draft='';ai32Sync();}}
  notice=(ai32Unsaved?'Response received but not confirmed saved. Export it or save as report before refreshing.':'Conversation saved on your Pi.')+(x.simulation?' · Simulated response; no API credits.':' · '+(x.inputTokens??'—')+' input / '+(x.outputTokens??'—')+' output tokens.');
+  if(x.incomplete)notice+=' · '+ai32IncompleteReason(x.incompleteReason);
  }catch(err){notice=err.message;if(!aiProjectView()&&loaded)toast(err.message,true);}finally{aiBusy=false;if(loaded&&aiProjectView()){render();if($('#ai-result'))$('#ai-result').textContent=notice;}}
 });
 document.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b||!loaded)return;if(b.id==='ai31-profile-edit')ai31Profile();if(b.id==='ai31-copy')ai31Copy();if(b.id==='ai-status-refresh')await aiStatus();if(b.id==='ai-clear'||b.id==='ai32-new')ai32Select('');if(b.id==='ai32-rates')ai32Rates();if(b.id==='ai32-rename')ai32Rename();if(b.id==='ai32-export')ai32Export();if(b.id==='ai32-delete'&&!aiBusy){const c=ai32Current();if(c&&confirm('Permanently delete this conversation from the workspace? Existing backups may still contain it.')){if(await update(s=>s.ai_chats=s.ai_chats.filter(t=>t.id!==c.id),'Conversation deleted.'))ai32Select('');}}if(b.id==='ai-approve')aiApproval();if(b.id==='ai-import-paste')aiApproval('');if(b.id==='ai-save-report'&&aiLast){const text=aiLast;await update(s=>s.ai_reports.push({id:uid(),date:new Date().toISOString(),week:'',title:'AI creator response',text}),'Report saved.');}if(b.dataset.aiDelete&&confirm('Delete this saved report?'))await update(s=>s.ai_reports=s.ai_reports.filter(r=>r.id!==b.dataset.aiDelete),'Report deleted.');});
@@ -369,6 +584,9 @@ function ai33Shot(line){let parts=line.split('|').map(x=>x.trim());if(parts.leng
 function ai33Date(s){return /^\d{4}-\d{2}-\d{2}$/.test(s)&&!isNaN(Date.parse(s+'T00:00:00Z'))&&new Date(s+'T00:00:00Z').toISOString().slice(0,10)===s;}
 function ai33Event(line,i){return ai34Event(line,i);}
 function ai33Draft(source=aiLast){if(aiBusy)return;if(ai32Incomplete(source)){toast(ai32ImportWarning(),true);return;}const linked=aiProjectApprovalScope(source);
+    const associationCandidate=aiAssociationCandidate(
+        source,arguments.length===0
+    );
     if(linked&&state.projects.some(
         p=>p.id===linked&&p.archived===true
     )){
@@ -379,9 +597,10 @@ function ai33Draft(source=aiLast){if(aiBusy)return;if(ai32Incomplete(source)){to
         toast('The linked project no longer exists.',true);
         return;
     }
-    const shots=ai35Marked(source);const markedChecks=ai33Block(source,'CHECKLIST');const checks=markedChecks.length?markedChecks.map(x=>x.replace(/^(?:[-*]\s+)?(?:\[[ xX]\]\s+)?/,'')):ai31Candidates(source,'checklist');const events=ai33Block(source,'CALENDAR').map((line,i)=>{try{const e=ai34Event(line,i);return [e.date,e.type,e.title,e.notes].join(' | ');}catch{return line;}});const plain=ai31Candidates(source,'shots');const title=ai33Block(source,'TITLE')[0]||'';const desc=ai33Block(source,'DESCRIPTION').join(' ');openModal('Review production plan',`<p class="muted">Create a new project, add tasks to an existing one, or add calendar events only. Review every line before saving. Nothing is sent to OpenAI.</p><div class="form-field"><label>Destination</label><select name="destination">${aiProjectApprovalOptions(linked,true)}</select></div>${field('New project title','title',title)}${selectField('New project format','type',types,types[0])}${field('New project target publish date (optional)','date','','date')}${field('New project notes','description',desc,'textarea')}<p class="muted small-text">For an existing project, title, format, publish date and notes above are ignored. Plain descriptions and legacy 8-column shots are accepted. Expanded shots use the order below; leave unknown values blank. All values are recommendations, not measured exposure.</p>${field('Shots: '+ai35Order,'shots',(shots.length?shots:plain.map(x=>x.replace(/\|/g,' / '))).join('\n'),'textarea').replace('maxlength="10000"','maxlength="120000"')}${field('Checklist (one item per line)','checklist',checks.join('\n'),'textarea')}<p class="muted small-text">Calendar rows: YYYY-MM-DD | Filming, Editing, Publishing, Planning, Rest / Recovery or Other | title | notes. Common AI categories are normalized; check the dates, titles and categories before saving. No dates are guessed.</p>${field('Calendar events (optional)','events',events.join('\n'),'textarea')}<button type="button" class="btn ghost small" id="ai34-normalize">Normalize calendar rows</button>`,async f=>{try{const dest=f.destination;
+    const shots=ai35Marked(source);const markedChecks=ai33Block(source,'CHECKLIST');const checks=markedChecks.length?markedChecks.map(x=>x.replace(/^(?:[-*]\s+)?(?:\[[ xX]\]\s+)?/,'')):ai31Candidates(source,'checklist');const events=ai33Block(source,'CALENDAR').map((line,i)=>{try{const e=ai34Event(line,i);return [e.date,e.type,e.title,e.notes].join(' | ');}catch{return line;}});const plain=ai31Candidates(source,'shots');const title=ai33Block(source,'TITLE')[0]||'';const desc=ai33Block(source,'DESCRIPTION').join(' ');openModal('Review production plan',`<p class="muted">Create a new project, add tasks to an existing one, or add calendar events only. Review every line before saving. Nothing is sent to OpenAI.</p><div class="form-field"><label>Destination</label><select name="destination">${aiProjectApprovalOptions(linked,true)}</select></div>${aiAssociationControls(associationCandidate)}${field('New project title','title',title)}${selectField('New project format','type',types,types[0])}${field('New project target publish date (optional)','date','','date')}${field('New project notes','description',desc,'textarea')}<p class="muted small-text">For an existing project, title, format, publish date and notes above are ignored. Plain descriptions and legacy 8-column shots are accepted. Expanded shots use the order below; leave unknown values blank. All values are recommendations, not measured exposure.</p>${field('Shots: '+ai35Order,'shots',(shots.length?shots:plain.map(x=>x.replace(/\|/g,' / '))).join('\n'),'textarea').replace('maxlength="10000"','maxlength="120000"')}${field('Checklist (one item per line)','checklist',checks.join('\n'),'textarea')}<p class="muted small-text">Calendar rows: YYYY-MM-DD | Filming, Editing, Publishing, Planning, Rest / Recovery or Other | title | notes. Common AI categories are normalized; check the dates, titles and categories before saving. No dates are guessed.</p>${field('Calendar events (optional)','events',events.join('\n'),'textarea')}<button type="button" class="btn ghost small" id="ai34-normalize">Normalize calendar rows</button>`,async f=>{try{const dest=f.destination;
+    if(!dest)throw Error('Select a destination before saving.');
     if(linked&&dest!==linked)
-        throw Error('Choose the linked project.');if(!['new','calendar'].includes(dest)&&!state.projects.some(p=>p.id===dest&&p.archived!==true))throw Error('Project is unavailable or archived.');if(dest==='new'&&(!f.title.trim()||!types.includes(f.type)||f.date&&!ai33Date(f.date)))throw Error('Enter a valid project title, format and optional date.');const shots=dest==='calendar'?[]:ai33Lines(f.shots).map(ai33Shot),checks=dest==='calendar'?[]:ai33Lines(f.checklist),events=ai33Lines(f.events).map(ai33Event);const canonical=events.map(e=>[e.date,e.type,e.title,e.notes].join(' | ')).join('\n');if(ai33Lines(f.events).join('\n')!==ai33Lines(canonical).join('\n')){$('#modal-fields [name=events]').value=canonical;ai34ModalMessage('Calendar rows normalized. Review the changes, then click Save again.',false);return false;}if(shots.length>60||checks.length>60||events.length>60||checks.some(x=>x.length>500))throw Error('Limit each section to 60 items and checklist lines to 500 characters.');if(dest!=='new'&&!shots.length&&!checks.length&&!events.length)throw Error('Add at least one item.');const projectId=dest==='new'?uid():dest;const name=dest==='new'?f.title.trim():state.projects.find(p=>p.id===dest)?.title||'Calendar';if(!confirm(`Save ${dest==='new'?'new project '+name:name} with up to ${shots.length} shots, ${checks.length} checklist items and ${events.length} calendar events? Exact duplicate tasks/events will be skipped.`))return false;const ok=await update(s=>{if(dest==='new')s.projects.push({id:projectId,title:name,type:f.type,status:'Planning',date:f.date,description:f.description,shots:[],checklist:[]});const p=s.projects.find(p=>p.id===projectId);if(p){for(const t of shots){if(!p.shots.some(x=>x.text.trim().toLowerCase()===t.text.toLowerCase()))p.shots.push({...t,id:uid(),done:false});}for(const text of checks){if(!p.checklist.some(x=>x.text.trim().toLowerCase()===text.toLowerCase()))p.checklist.push({id:uid(),text,done:false});}}for(const ev of events){
+        throw Error('Choose the linked project.');if(!['new','calendar'].includes(dest)&&!state.projects.some(p=>p.id===dest&&p.archived!==true))throw Error('Project is unavailable or archived.');if(dest==='new'&&(!f.title.trim()||!types.includes(f.type)||f.date&&!ai33Date(f.date)))throw Error('Enter a valid project title, format and optional date.');const shots=dest==='calendar'?[]:ai33Lines(f.shots).map(ai33Shot),checks=dest==='calendar'?[]:ai33Lines(f.checklist),events=ai33Lines(f.events).map(ai33Event);const canonical=events.map(e=>[e.date,e.type,e.title,e.notes].join(' | ')).join('\n');if(ai33Lines(f.events).join('\n')!==ai33Lines(canonical).join('\n')){$('#modal-fields [name=events]').value=canonical;ai34ModalMessage('Calendar rows normalized. Review the changes, then click Save again.',false);return false;}if(shots.length>60||checks.length>60||events.length>60||checks.some(x=>x.length>500))throw Error('Limit each section to 60 items and checklist lines to 500 characters.');if(dest!=='new'&&!shots.length&&!checks.length&&!events.length)throw Error('Add at least one item.');const projectId=dest==='new'?uid():dest;const association=aiAssociationIntent(associationCandidate,f.associate,projectId);const name=dest==='new'?f.title.trim():state.projects.find(p=>p.id===dest)?.title||'Calendar';if(!confirm(`Save ${dest==='new'?'new project '+name:name} with up to ${shots.length} shots, ${checks.length} checklist items and ${events.length} calendar events? Exact duplicate tasks/events will be skipped.${association?'\nAlso associate conversation: '+associationCandidate.title+'?':''}`))return false;const ok=await update(s=>{if(dest==='new')s.projects.push({id:projectId,title:name,type:f.type,status:'Planning',date:f.date,description:f.description,shots:[],checklist:[]});const p=s.projects.find(p=>p.id===projectId);if(p){for(const t of shots){if(!p.shots.some(x=>x.text.trim().toLowerCase()===t.text.toLowerCase()))p.shots.push({...t,id:uid(),done:false});}for(const text of checks){if(!p.checklist.some(x=>x.text.trim().toLowerCase()===text.toLowerCase()))p.checklist.push({id:uid(),text,done:false});}}for(const ev of events){
   const linkedId=dest==='calendar'?'':projectId;
   const duplicate=s.events.some(x=>
     (x.projectId||'')===linkedId&&
@@ -392,7 +611,19 @@ function ai33Draft(source=aiLast){if(aiBusy)return;if(ai32Incomplete(source)){to
     if(linkedId)item.projectId=linkedId;
     s.events.push(item);
   }
-}},'Production plan saved.');if(ok)go(dest==='calendar'?'calendar':'project/'+projectId);return ok;}catch(e){toast(e.message,true);return false;}});}
+}
+    aiAssociationApply(s,association);
+    },'Production plan saved.',null,association,()=>{
+        if(association)aiAssociationOpen(association);
+        else go(dest==='calendar'?'calendar':'project/'+projectId);
+    });
+    if(ok&&association)aiAssociationOpen(association);
+    else if(ok)go(dest==='calendar'?'calendar':'project/'+projectId);
+    return ok;}catch(e){toast(e.message,true);return false;}});
+    if(associationCandidate)aiAssociationBind(
+        $('#modal-fields [name=destination]')
+    );
+}
 function ai33ShotDetails(t){if(!t.camera)return '';return `<span class="ai33-shot-settings">${ai33Fields.filter(([k])=>t.camera[k]).map(([k,label])=>`<span><b>${esc(label)}:</b> ${esc(t.camera[k])}</span>`).join('')}</span>`;}
 function ai33EditShot(p,t){openModal('Edit shot',field('Shot description','text',t.text,'text',true)+ai35PresetTools('ai35-project',p.shots[p.shots.findIndex(x=>x.id===t.id)-1])+'<div class="unbound-shot-grid">'+ai33Fields.map(([k,label])=>field(label,k,t.camera?.[k]||'')).join('')+'</div>',f=>{if(!f.text.trim()||ai33Fields.some(([k])=>f[k].length>250)){toast('Enter a description; settings must be at most 250 characters each.',true);return false;}return update(s=>{const x=s.projects.find(z=>z.id===p.id).shots.find(z=>z.id===t.id);x.text=f.text.trim();x.camera=Object.fromEntries(ai33Fields.map(([k])=>[k,f[k].trim()]));},'Shot updated.');});ai35BindPreset('ai35-project','',p.shots[p.shots.findIndex(x=>x.id===t.id)-1]);}
 function ai33Print(id){if(!state.projects.some(p=>p.id===id))return;window.open('/worksheet34.html#'+encodeURIComponent(id),'_blank','noopener');}

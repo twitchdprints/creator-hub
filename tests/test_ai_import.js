@@ -20,10 +20,17 @@ const context = vm.createContext({
     ai35Marked: () => {
         throw Error('Reached normal production review');
     },
-    state: {
-        get projects() {
-            throw Error('Reached normal task review');
-        }
+    state: {projects: []},
+    esc: String,
+    field: () => '',
+    selectField: () => '',
+    types: ['YouTube video'],
+    openModal: (title, html) => {
+        assert.equal(title, 'Review and approve project tasks');
+        assert.match(html, /value="new"/);
+        assert.match(html, /disabled selected/);
+        assert(!html.includes('value="calendar"'));
+        throw Error('Reached normal task review');
     }
 });
 

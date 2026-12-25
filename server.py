@@ -114,6 +114,82 @@ def archive_transition_error(previous, proposed):
     return None
 
 
+def chat_association_error(previous, proposed, intent):
+    """Allow explicit General-to-project association only."""
+    before = {c['id']: c for c in previous['ai_chats']}
+    after = {c['id']: c for c in proposed['ai_chats']}
+
+    changes = [
+        ident for ident in before.keys() & after.keys()
+        if (before[ident].get('projectId') or '') !=
+           (after[ident].get('projectId') or '')
+    ]
+
+    if intent is None:
+        if changes:
+            return 'Explicit conversation association required.'
+        return None
+
+    if not isinstance(intent, dict) or set(intent) != {
+        'chatId', 'projectId'
+    }:
+        return 'Invalid conversation association request.'
+
+    chat_id = intent['chatId']
+    project_id = intent['projectId']
+
+    if not all(
+        isinstance(v, str) and 0 < len(v) <= 200
+        for v in (chat_id, project_id)
+    ):
+        return 'Invalid conversation association identifiers.'
+
+    if changes != [chat_id]:
+        return 'Select exactly one saved General conversation.'
+
+    old = before[chat_id]
+    new = after[chat_id]
+
+    if old.get('projectId'):
+        return 'An already linked conversation cannot be reassigned.'
+
+    if new.get('projectId') != project_id:
+        return 'Conversation destination does not match the request.'
+
+    old_content = {k: v for k, v in old.items() if k != 'projectId'}
+    new_content = {k: v for k, v in new.items() if k != 'projectId'}
+
+    if old_content != new_content:
+        return 'Conversation history must remain unchanged.'
+
+    projects_before = {p['id']: p for p in previous['projects']}
+    projects_after = {p['id']: p for p in proposed['projects']}
+
+    target = projects_after.get(project_id)
+
+    if not target or target.get('archived'):
+        return 'Choose an active project for the conversation.'
+
+    if projects_before.get(project_id, {}).get('archived'):
+        return 'Restore the project before associating a conversation.'
+
+    if (
+        {k: v for k, v in projects_before.items() if k != project_id}
+        !=
+        {k: v for k, v in projects_after.items() if k != project_id}
+    ):
+        return 'Unrelated projects must remain unchanged.'
+
+    if (
+        {k: v for k, v in before.items() if k != chat_id}
+        !=
+        {k: v for k, v in after.items() if k != chat_id}
+    ):
+        return 'Unrelated conversations must remain unchanged.'
+
+    return None
+
+
 def archive_intent_error(previous, proposed, intent):
     before = {p['id']: p for p in previous['projects']}
     changes = []
@@ -400,6 +476,16 @@ class Handler(SimpleHTTPRequestHandler):
             )
             if archive_error:
                 return self.json_response(409, {'error':archive_error})
+
+            association_error = chat_association_error(
+                previous,
+                body['state'],
+                body.get('chatAssociation')
+            )
+            if association_error:
+                return self.json_response(
+                    409, {'error':association_error}
+                )
 
             cur = db.execute('UPDATE workspace SET version=version+1,data=? WHERE id=1 AND version=?', (json.dumps(extend(body['state']),ensure_ascii=False),body['version']))
             if cur.rowcount != 1:

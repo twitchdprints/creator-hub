@@ -133,7 +133,7 @@ with tempfile.TemporaryDirectory() as td:
                 return io.BytesIO(json.dumps({'status':'completed','usage':{'input_tokens':22,'output_tokens':10},'output':[{'type':'message','content':[{'type':'output_text','text':'1. Hero shot'}]}]}).encode())
             with patch.object(agent30,'urlopen',mock):
                 body={'question':'plan shots','mode':'shots','consent':True,'workspace':True,'chatId':'test-chat','chatNew':True}
-                assert req('/api/ai/ask',body)==(200,{'answer':'1. Hero shot','model':'gpt-4.1-mini','inputTokens':22,'outputTokens':10,'incomplete':False,'chatSaved':True})
+                assert req('/api/ai/ask',body)==(200,{'answer':'1. Hero shot','model':'gpt-4.1-mini','inputTokens':22,'outputTokens':10,'incomplete':False,'incompleteReason':None,'chatSaved':True})
                 H.agent.weekly_once()
                 assert req('/api/ai/ask',body)[0]==400
             code,x=req('/api/state'); assert code==200 and x['state']['projects'][0]['title']=='Existing project' and len(x['state']['ai_reports'])==1
@@ -181,6 +181,8 @@ with tempfile.TemporaryDirectory() as td:
                 assert result['incomplete'] is True
                 assert result['chatSaved'] is True
                 assert '[Response reached output limit.]' not in result['answer']
+                first_reason = result['incompleteReason']
+                assert first_reason in ('max_output_tokens', 'content_filter', 'provider_incomplete')
 
             def mock_oversized(request, timeout):
                 return io.BytesIO(json.dumps({
@@ -203,6 +205,7 @@ with tempfile.TemporaryDirectory() as td:
                 assert code == 200, result
                 assert result['incomplete'] is True
                 assert len(result['answer']) == 24000
+                assert result['incompleteReason'] == 'local_character_limit'
                 assert result['chatSaved'] is True
 
             _, after = req('/api/state')
@@ -211,6 +214,9 @@ with tempfile.TemporaryDirectory() as td:
 
             turns = json.loads(after['state']['ai_chats'][0]['turns'])
             assert len(turns) == 3
+            assert 'incompleteReason' not in turns[0]
+            assert turns[1]['incompleteReason'] == first_reason
+            assert turns[2]['incompleteReason'] == 'local_character_limit'
             assert turns[-1]['answer'].endswith('[Response reached output limit.]')
             assert server.valid_state(after['state'])
             print('PASS backend truncation, saved drafts and project preservation')
