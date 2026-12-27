@@ -13,8 +13,249 @@ const today=()=>dateKey(new Date());
 const copy=x=>JSON.parse(JSON.stringify(x));
 function statusText(msg,cls=''){const e=$('#save-status');e.textContent=msg;e.className='save-status '+cls;}
 function toast(msg,error=false){if(error&&$('#modal')?.open){ai34ModalMessage(msg,true);}const e=$('#toast');e.textContent=msg;e.className='show'+(error?' error':'');clearTimeout(toastTimer);toastTimer=setTimeout(()=>e.className='',4500);}
-async function load(show=false){if(saving||reviewSavePending)return;overviewRefresh.manualStarted();statusText('Connecting…');try{const r=await fetch('/api/state',{cache:'no-store'});if(r.status===401){loginView();return;}if(!r.ok)throw Error('Could not connect to server.');document.body.classList.remove('signed-out');const x=await r.json();state=x.state;version=x.version;loaded=true;overviewRefresh.refreshed();statusText('● Saved locally','ok');render();if(show)toast('Workspace refreshed.');}catch(e){statusText('Offline','error');if(!loaded)$('#content').innerHTML=`<div class="notice">Could not connect to the Unbound server. Start the server, then click Refresh.</div>`;toast(e.message,true);}finally{overviewRefresh.manualFinished();}}
-async function update(mutator,message='Saved.',archiveAction=null,chatAssociation=null,reviewComplete=null) {if(!loaded||saving||reviewSavePending){toast('Please wait for the current save or reconnect.',true);return false;}let next=copy(state);mutator(next);
+
+// UI-004C — Server session and local display preference.
+const studioAccess = (() => {
+    const key = 'unbound.displayPreference';
+    const layouts = ['management', 'tv', 'tablet'];
+
+    let permission = null;
+    let preference = 'management';
+
+    const sharedKey = 'unbound.sessionChange';
+    const lockKey = 'unbound.reauthenticationRequired';
+
+    let sharedStamp = null;
+    let locked = false;
+    let epoch = 0;
+
+    try {
+        sharedStamp = localStorage.getItem(sharedKey) ?? null;
+    } catch (_) {}
+
+    try {
+        locked = sessionStorage.getItem(lockKey) === '1';
+    } catch (_) {}
+
+    try {
+        const stored = localStorage.getItem(key);
+        if (layouts.includes(stored)) preference = stored;
+    } catch (_) {}
+
+    function remember(value) {
+        if (!layouts.includes(value)) return false;
+        preference = value;
+        try {
+            localStorage.setItem(key, value);
+        } catch (_) {}
+        return true;
+    }
+
+    function accept(mode) {
+        if (locked) return false;
+
+        if (!['management', 'display'].includes(mode))
+            return false;
+
+        if (permission !== null && permission !== mode)
+            return false;
+
+        permission = mode;
+        return true;
+    }
+
+
+    // Browser coordination only. Authentication remains server-side.
+    function requireLogin() {
+        locked = true;
+        permission = null;
+        epoch++;
+
+        try {
+            sessionStorage.setItem(lockKey, '1');
+        } catch (_) {}
+    }
+
+    function publishSessionChange() {
+        sharedStamp = Date.now().toString(36) +
+            '-' + Math.random().toString(36).slice(2);
+
+        try {
+            localStorage.setItem(sharedKey, sharedStamp);
+        } catch (_) {}
+    }
+
+    function observeSessionChange() {
+        let current;
+
+        try {
+            current = localStorage.getItem(sharedKey) ?? null;
+        } catch (_) {
+            return false;
+        }
+
+        if (current === sharedStamp) return false;
+
+        sharedStamp = current;
+        requireLogin();
+
+        return true;
+    }
+
+    // Call only after successful server authentication.
+    function confirmLogin(mode) {
+        if (!['management', 'display'].includes(mode))
+            return false;
+
+        locked = false;
+        permission = mode;
+        epoch++;
+
+        try {
+            sessionStorage.removeItem(lockKey);
+        } catch (_) {}
+
+        publishSessionChange();
+
+        return true;
+    }
+
+    function confirmLogout() {
+        requireLogin();
+        publishSessionChange();
+    }
+
+    return {
+        accept,
+        remember,
+        requireLogin,
+        observeSessionChange,
+        confirmLogin,
+        confirmLogout,
+        requiresLogin() { return locked; },
+        sessionEpoch() { return epoch; },
+        sharedKey() { return sharedKey; },
+        reset() { permission = null; epoch++; },
+        permission() { return permission; },
+        preference() { return preference; },
+        canWrite() { return permission === 'management'; },
+        isDisplay() { return permission === 'display'; },
+        layout() {
+            if (permission === 'management')
+                return 'management';
+            if (permission === 'display')
+                return preference === 'tv' ? 'tv' : 'tablet';
+            return null;
+        },
+        loginMode(layout) {
+            if (!layouts.includes(layout)) return null;
+            return layout === 'management'
+                ? 'management' : 'display';
+        },
+        loginOptions() {
+            return [
+                ['management', 'Management'],
+                ['tv', 'Studio TV — Read-only'],
+                ['tablet', 'Studio Tablet — Read-only']
+            ].map(([value, label]) =>
+                `<option value="${value}"
+                    ${preference === value ? 'selected' : ''}>
+                    ${label}
+                </option>`
+            ).join('');
+        }
+    };
+})();
+
+
+async function load(show=false) {
+    if(saving || reviewSavePending) return;
+
+    if(studioAccess.requiresLogin()){
+        if(typeof loginView === 'function'){
+            loginView();
+        }else{
+            document.addEventListener(
+                'DOMContentLoaded',
+                () => {
+                    if(studioAccess.requiresLogin())
+                        loginView();
+                },
+                {once:true}
+            );
+        }
+
+        return;
+    }
+
+    const epoch = studioAccess.sessionEpoch();
+
+    const current = () =>
+        epoch === studioAccess.sessionEpoch() &&
+        !studioAccess.requiresLogin();
+
+    overviewRefresh.manualStarted();
+    statusText('Connecting…');
+
+    try{
+        const r = await fetch('/api/state',{
+            cache:'no-store'
+        });
+
+        if(!current()) return;
+
+        if(r.status===401){
+            studioAccess.requireLogin();
+            loginView();
+            return;
+        }
+
+        if(!r.ok)
+            throw Error('Could not connect to server.');
+
+        const x = await r.json();
+
+        if(!current()) return;
+
+        if(!studioAccess.accept(x.mode)){
+            studioAccess.requireLogin();
+            loginView();
+            return;
+        }
+
+        document.body.classList.remove('signed-out');
+
+        state=x.state;
+        version=x.version;
+        loaded=true;
+
+        overviewRefresh.refreshed();
+        statusText('● Saved locally','ok');
+
+        render();
+
+        if(show) toast('Workspace refreshed.');
+
+    }catch(e){
+        if(!current()) return;
+
+        statusText('Offline','error');
+
+        if(!loaded)
+            $('#content').innerHTML=`
+                <div class="notice">
+                    Could not connect to the Unbound server.
+                    Start the server, then click Refresh.
+                </div>`;
+
+        toast(e.message,true);
+
+    }finally{
+        overviewRefresh.manualFinished();
+    }
+}
+
+async function update(mutator,message='Saved.',archiveAction=null,chatAssociation=null,reviewComplete=null) {if(!studioAccess.canWrite()){toast('Management access required.',true);return false;}if(!loaded||saving||reviewSavePending){toast('Please wait for the current save or reconnect.',true);return false;}let next=copy(state);mutator(next);
 if(reviewComplete)return reviewSaveStart(
     next,message,chatAssociation,reviewComplete
 );
@@ -137,9 +378,29 @@ async function reviewSaveTransmit(body,replay=false){
 
 // Called only after the user explicitly requests recovery.
 // Never regenerate identifiers or advance the original version.
-async function reviewSaveRetry(body){
+async function reviewSaveRetry(body,sessionValid=null){
     const attempt=JSON.parse(body);
+
+    if(sessionValid && !sessionValid()){
+        return {
+            outcome:'unavailable',
+            authRequired:true
+        };
+    }
+
     const verified=await reviewSaveReadback(attempt);
+
+    if(sessionValid && (
+        !sessionValid() ||
+        (verified.current &&
+         verified.current.mode!=='management')
+    )){
+        return {
+            outcome:'unavailable',
+            authRequired:true,
+            error:'Management session changed during verification.'
+        };
+    }
 
     if(verified.outcome!=='unconfirmed'){
         return verified;
@@ -186,8 +447,15 @@ function reviewSaveClear(pending){
     reviewSaveControls(pending,false);
 }
 
+
 async function reviewSaveAuthenticate(pending){
-    if(!pending.authRequired)return;
+    if(!pending.authRequired &&
+       studioAccess.canWrite()) return;
+
+    pending.authRequired=true;
+
+    if(!studioAccess.requiresLogin())
+        studioAccess.requireLogin();
 
     const input=$('#review-save-password');
 
@@ -198,14 +466,41 @@ async function reviewSaveAuthenticate(pending){
     const password=input.value;
     input.value='';
 
+    const epoch=studioAccess.sessionEpoch();
+
     const response=await fetch('/api/login',{
         method:'POST',
-        headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({password})
+        headers:{
+            'Content-Type':'application/json'
+        },
+        body:JSON.stringify({
+            password,
+            mode:'management'
+        })
     });
 
     if(!response.ok){
-        throw Error('Sign-in failed. Please try again.');
+        throw Error(
+            'Sign-in failed. Please try again.'
+        );
+    }
+
+    const result=await response.json();
+
+    if(epoch!==studioAccess.sessionEpoch()){
+        throw Error(
+            'Session changed during authentication. Sign in again.'
+        );
+    }
+
+    if(result.mode!=='management'){
+        throw Error(
+            'Management access is required to recover this save.'
+        );
+    }
+
+    if(!studioAccess.confirmLogin(result.mode)){
+        throw Error('Invalid recovery permissions.');
     }
 
     pending.authRequired=false;
@@ -225,9 +520,30 @@ async function reviewSaveRun(pending,retry=false){
         try{
             if(retry)await reviewSaveAuthenticate(pending);
 
+            const epoch=studioAccess.sessionEpoch();
+
+            const sessionValid=() =>
+                studioAccess.canWrite() &&
+                studioAccess.sessionEpoch()===epoch;
+
+            if(!sessionValid()){
+                pending.authRequired=true;
+                throw Error('Management access required.');
+            }
+
             result=retry
-                ? await reviewSaveRetry(pending.body)
+                ? await reviewSaveRetry(
+                    pending.body,sessionValid
+                )
                 : await reviewSaveTransmit(pending.body);
+
+            if(!sessionValid()){
+                result={
+                    outcome:'unavailable',
+                    authRequired:true,
+                    error:'Session changed. Verify the original save after signing in.'
+                };
+            }
         }catch(e){
             result={
                 outcome:'unavailable',
@@ -263,7 +579,15 @@ async function reviewSaveRun(pending,retry=false){
             return false;
         }
 
-        pending.authRequired=Boolean(result.authRequired);
+        pending.authRequired=Boolean(
+            result.authRequired ||
+            !studioAccess.canWrite()
+        );
+
+        if(pending.authRequired &&
+           !studioAccess.requiresLogin())
+            studioAccess.requireLogin();
+
         reviewSaveControls(pending,true);
         statusText('Save unconfirmed','error');
 
@@ -315,9 +639,30 @@ async function reviewSaveClose(){
     statusText('Verifying save…');
 
     try{
-        const result=await reviewSaveReadback(
-            JSON.parse(pending.body)
-        );
+        const epoch=studioAccess.sessionEpoch();
+
+        let result;
+
+        if(!studioAccess.canWrite()){
+            result={
+                outcome:'unavailable',
+                authRequired:true
+            };
+        }else{
+            result=await reviewSaveReadback(
+                JSON.parse(pending.body)
+            );
+
+            if(!studioAccess.canWrite() ||
+               studioAccess.sessionEpoch()!==epoch ||
+               (result.current &&
+                result.current.mode!=='management')){
+                result={
+                    outcome:'unavailable',
+                    authRequired:true
+                };
+            }
+        }
 
         if(result.outcome==='confirmed'){
             state=result.current.state;
@@ -355,7 +700,15 @@ async function reviewSaveClose(){
             }
         }
 
-        pending.authRequired=Boolean(result.authRequired);
+        pending.authRequired=Boolean(
+            result.authRequired ||
+            !studioAccess.canWrite()
+        );
+
+        if(pending.authRequired &&
+           !studioAccess.requiresLogin())
+            studioAccess.requireLogin();
+
         reviewSaveControls(pending,true);
         statusText('Save unconfirmed','error');
 
@@ -396,8 +749,13 @@ const overviewRefresh = (() => {
         if (controller) controller.abort();
     }
 
+    // Studio refresh is independent of Management preferences.
+    function interval() {
+        return studioAccess.isDisplay() ? '30' : seconds;
+    }
+
     function eligible() {
-        if (seconds === '0' || !loaded || saving ||
+        if (interval() === '0' || !loaded || saving ||
             manualLoads || document.hidden ||
             route() !== 'dashboard' || $('#modal')?.open) {
             return false;
@@ -409,6 +767,8 @@ const overviewRefresh = (() => {
         const active = document.activeElement;
 
         if (active?.closest('#content, #nav') &&
+            !(studioAccess.isDisplay() &&
+              active === $('#content')) &&
             active.matches(
                 'input, select, textarea, [contenteditable="true"], :focus-visible'
             )) return false;
@@ -420,20 +780,22 @@ const overviewRefresh = (() => {
         clearTimeout(timer);
         timer = null;
 
-        if (seconds === '0' || !loaded || controller ||
+        if (interval() === '0' || !loaded || controller ||
             manualLoads || document.hidden ||
             route() !== 'dashboard') return;
 
-        timer = setTimeout(tick, Number(seconds) * 1000);
+        timer = setTimeout(tick, Number(interval()) * 1000);
     }
 
     function updateStatus() {
         const el = $('#overview-refresh-status');
         if (!el) return;
 
-        const mode = seconds === '0'
+        const effective = interval();
+
+        const mode = effective === '0'
             ? 'Auto-refresh off'
-            : 'Auto-refresh: every ' + seconds + ' seconds';
+            : 'Auto-refresh: every ' + effective + ' seconds';
 
         const last = lastRefresh
             ? lastRefresh.toLocaleTimeString()
@@ -483,6 +845,7 @@ const overviewRefresh = (() => {
             if (!current()) return;
 
             if (response.status === 401) {
+                studioAccess.requireLogin();
                 invalidate();
                 mountNasBackupMonitor(false);
                 loginView();
@@ -503,6 +866,14 @@ const overviewRefresh = (() => {
                 !Array.isArray(data.state.projects) ||
                 !Array.isArray(data.state.equipment)) {
                 throw Error('Invalid workspace response');
+            }
+
+            if (!studioAccess.accept(data.mode)) {
+                studioAccess.requireLogin();
+                invalidate();
+                mountNasBackupMonitor(false);
+                loginView();
+                return;
             }
 
             refreshed();
@@ -1281,7 +1652,707 @@ function syncMobileNavigation(navElement, tab, previousScroll) {
     navElement._unboundMobileNav.refresh(tab, previousScroll);
 }
 
-function render(){if(!loaded)return;renderLogo();const r=route(),tab=r.startsWith('project/')?'projects':r;aiProjectRestore(r);if(!aiProjectRoute(r))return;const navScroll=$('#nav').scrollLeft;$('#nav').innerHTML=nav.map(([k,t])=>`<a href="#${k}" class="nav-item ${tab===k?'active':''}" ${tab===k?'aria-current="page"':''}>${icon(k)}<span>${t}</span></a>`).join('');syncMobileNavigation($('#nav'),tab,navScroll);$('#crumb').textContent=nav.find(n=>n[0]===tab)?.[1]||'Overview';$('#content').innerHTML=r.startsWith('project/')?detail(r.slice(8))+(projectIsArchived(state.projects.find(p=>p.id===r.slice(8)))?'':aiProjectPanel(r.slice(8))):(specs[r]?modulePage(r):({dashboard,projects,calendar,equipment,settings,ai:aiPage}[r]||dashboard)());if(r==='settings')backupStatus();if(r==='analytics')status21();if(aiProjectView())aiStatus();mountNasBackupMonitor(r==='dashboard');overviewRefresh.rendered();}
+
+// UI-004C — Shared read-only Overview.
+function studioReadOnly(markup) {
+    const template = document.createElement('template');
+    template.innerHTML = markup;
+
+    for (const control of
+        template.content.querySelectorAll('[data-action]')) {
+
+        const action = control.dataset.action;
+        let destination = '';
+        let label = '';
+
+        if (action === 'open-project' && control.dataset.id) {
+            destination = '#project/' +
+                encodeURIComponent(control.dataset.id);
+            label = 'Open';
+        } else if (
+            action === 'edit-event' || action === 'v2-edit'
+        ) {
+            destination = '#calendar';
+            label = 'View schedule';
+        }
+
+        if (destination) {
+            const link = document.createElement('a');
+            link.className = 'btn ghost small';
+            link.href = destination;
+            link.textContent = label;
+            control.replaceWith(link);
+        } else {
+            control.remove();
+        }
+    }
+
+    for (const control of template.content.querySelectorAll(
+        'form, input, select, textarea, [contenteditable]'
+    )) {
+        control.remove();
+    }
+
+
+    // Keep read-only instructions consistent with permissions.
+    const wording = new Map([
+        [
+            'Add your first video to start planning.',
+            'No projects have been added to this workspace.'
+        ],
+        [
+            'Add your first print project.',
+            'No print projects have been recorded.'
+        ],
+        [
+            'Add your first filming session.',
+            'No filming sessions have been scheduled.'
+        ],
+        [
+            'No snapshots yet. Open Analytics to collect public statistics.',
+            'No channel snapshots have been recorded.'
+        ],
+        [
+            'Record Studio reporting periods or fetch public lifetime channel statistics. Private Studio metrics are entered manually.',
+            'View recorded channel statistics and reporting periods.'
+        ],
+        [
+            'Track print jobs, filament, costs and files for the TwitchdPrints workshop.',
+            'View recorded print jobs, materials, costs and files.'
+        ],
+        [
+            'Plan work and rest blocks at a pace you choose. Sessions appear in the content calendar.',
+            'View scheduled filming sessions and planned work and rest blocks.'
+        ]
+    ]);
+
+    const walker = document.createTreeWalker(
+        template.content,
+        NodeFilter.SHOW_TEXT
+    );
+
+    while (walker.nextNode()) {
+        const node = walker.currentNode;
+        const replacement = wording.get(
+            node.textContent.trim()
+        );
+
+        if (replacement !== undefined)
+            node.textContent = replacement;
+    }
+
+    return template.content;
+}
+
+
+
+function studioOverview() {
+    return studioReadOnly(dashboard());
+}
+
+// UI-004C — Read-only project browsing.
+function studioProjectResults() {
+    const results = $('#studio-project-results');
+
+    if (results) {
+        results.replaceChildren(
+            studioReadOnly(projectCards())
+        );
+    }
+}
+
+function studioProjectList() {
+    return head(
+        'STUDIO DISPLAY',
+        'Video projects',
+        'Browse your production workspace in read-only mode.'
+    ) + `
+        <div class="toolbar">
+            <input class="search"
+                id="studio-project-search"
+                aria-label="Search projects"
+                placeholder="Search projects..."
+                value="${esc(search)}">
+
+            <select id="studio-project-filter"
+                aria-label="Filter project status">
+                ${options([
+                    'All',
+                    'In production',
+                    ...statuses,
+                    'Archived',
+                    'All (including archived)',
+                    'Published (including archived)'
+                ], filter)}
+            </select>
+        </div>
+
+        <div id="studio-project-results"></div>`;
+}
+
+function studioProjectDetail(id) {
+    const p = state.projects.find(x => x.id === id);
+
+    if (!p) {
+        return head(
+            'STUDIO DISPLAY',
+            'Project not found',
+            'This project may have been removed.'
+        ) + `
+            <a class="btn ghost" href="#projects">
+                Back to projects
+            </a>`;
+    }
+
+    return `
+        <a class="text-link" href="#projects">
+            ← Back to projects
+        </a>
+
+        <div class="page-head detail">
+            <div>
+                <div class="eyebrow">
+                    ${esc(p.type)}
+                </div>
+                <h1>${esc(p.title)}</h1>
+                <div class="detail-meta">
+                    ${status(p.status)}
+                    ${projectIsArchived(p)
+                        ? status('Archived') : ''}
+                    <span class="muted">
+                        Publish: ${esc(pretty(p.date))}
+                    </span>
+                </div>
+            </div>
+            <span class="muted small-text">
+                Read-only
+            </span>
+        </div>
+
+        <div class="split">
+            <section class="panel">
+                <div class="panel-head">
+                    <h2>Project notes</h2>
+                </div>
+                <p class="detail-note muted">
+                    ${esc(p.description || 'No notes added.')}
+                </p>
+            </section>
+
+            <section class="panel">
+                <div class="panel-head">
+                    <h2>Production status</h2>
+                </div>
+                ${status(p.status)}
+                ${progress(p)}
+            </section>
+        </div>
+
+        <div class="split">
+            ${archivedTasks(p, 'shots', 'Shot list')}
+            ${archivedTasks(
+                p, 'checklist', 'Filming checklist'
+            )}
+        </div>
+
+        ${archivedScheduleHistory(p)}`;
+}
+
+function studioRenderProjects(r) {
+    if (r === 'projects') {
+        $('#crumb').textContent = 'Projects';
+
+        $('#content').innerHTML = studioProjectList();
+
+        studioProjectResults();
+
+        $('#studio-project-search').oninput = event => {
+            search = event.target.value;
+            studioProjectResults();
+        };
+
+        $('#studio-project-filter').onchange = event => {
+            filter = event.target.value;
+            studioProjectResults();
+        };
+
+        return true;
+    }
+
+    if (r.startsWith('project/')) {
+        $('#crumb').textContent = 'Project details';
+
+        $('#content').replaceChildren(
+            studioReadOnly(
+                studioProjectDetail(r.slice(8))
+            )
+        );
+
+        return true;
+    }
+
+    return false;
+}
+
+
+// UI-004C — Interactive read-only calendar.
+function studioCalendarEvents() {
+    const first = new Date(
+        month.getFullYear(), month.getMonth(), 1
+    );
+
+    const prefix = dateKey(first).slice(0, 7);
+
+    return entries().filter(e =>
+        String(e.date || '').startsWith(prefix + '-')
+    );
+}
+
+function studioAgendaRow(e, i) {
+    const d = dateObj(e.date);
+
+    return `
+        <div class="list-row ai34-agenda-row ${ai34Color(e)}">
+            <div class="datebox">
+                <strong>${d.getDate()}</strong>
+                <small>${esc(d.toLocaleDateString(
+                    undefined,{month:'short'}
+                ))}</small>
+            </div>
+
+            <div class="grow cal-event-content">
+                ${calendarProjectLabel(e)}
+
+                ${e.project === true
+                    ? ''
+                    : '<strong>'+esc(e.title)+'</strong>'}
+
+                <small>
+                    <span class="ai34-agenda-category">
+                        ${esc(e.project || e.session
+                            ? e.type : ai34Category(e))}
+                    </span>
+                    · ${esc(pretty(e.date))}
+                </small>
+            </div>
+
+            <button type="button"
+                class="btn ghost small"
+                data-studio-entry="${i}"
+                aria-label="View details: ${esc(e.title)}">
+                View details
+            </button>
+        </div>`;
+}
+
+function studioCalendar(events = studioCalendarEvents()) {
+    const year = month.getFullYear();
+    const m = month.getMonth();
+
+    const first = new Date(year, m, 1);
+    const start = new Date(
+        year, m, 1 - first.getDay()
+    );
+
+    const days = Array.from({length: 42}, (_, i) =>
+        new Date(
+            start.getFullYear(),
+            start.getMonth(),
+            start.getDate() + i
+        )
+    );
+
+    return head(
+        'STUDIO DISPLAY',
+        'Content calendar',
+        'Browse your production schedule in read-only mode.'
+    ) + `
+        <section class="panel calendar-panel">
+            <div class="panel-head">
+                <div class="calendar-controls">
+                    <button type="button"
+                        class="icon-btn"
+                        id="studio-prev-month"
+                        aria-label="Previous month">‹</button>
+
+                    <h2>${esc(first.toLocaleDateString(
+                        undefined,
+                        {month:'long', year:'numeric'}
+                    ))}</h2>
+
+                    <button type="button"
+                        class="icon-btn"
+                        id="studio-next-month"
+                        aria-label="Next month">›</button>
+                </div>
+
+                <button type="button"
+                    class="btn ghost small"
+                    id="studio-today">Today</button>
+            </div>
+
+            <div class="calendar-grid">
+                ${['Sun','Mon','Tue','Wed','Thu','Fri','Sat']
+                    .map(day =>
+                        `<div class="weekday">${day}</div>`
+                    ).join('')}
+
+                ${days.map(day => {
+                    const key = dateKey(day);
+
+                    return `
+                        <div class="day
+                            ${day.getMonth()!==m?'other':''}
+                            ${key===today()?'today':''}">
+
+                            <span class="daynum">
+                                ${day.getDate()}
+                            </span>
+
+                            ${events.map((e,i) =>
+                                e.date===key
+                                    ? `<button type="button"
+                                        class="event-chip
+                                            ${ai34Color(e)}"
+                                        data-studio-entry="${i}"
+                                        title="${esc(e.title)}">
+                                        ${esc(e.title)}
+                                       </button>`
+                                    : ''
+                            ).join('')}
+                        </div>`;
+                }).join('')}
+            </div>
+        </section>
+
+        <section class="panel agenda">
+            <div class="panel-head">
+                <h2>Monthly agenda</h2>
+                <span class="muted small-text">
+                    ${events.length} scheduled
+                </span>
+            </div>
+
+            ${events.map(studioAgendaRow).join('') ||
+                '<p class="muted">Nothing scheduled this month.</p>'}
+        </section>
+
+        <dialog id="studio-calendar-dialog"
+            aria-labelledby="studio-event-title">
+
+            <div class="panel-head">
+                <span class="eyebrow">EVENT DETAILS</span>
+
+                <button type="button"
+                    id="studio-event-close"
+                    class="btn ghost small"
+                    autofocus>Close</button>
+            </div>
+
+            <h2 id="studio-event-title"></h2>
+            <div id="studio-event-details"></div>
+
+            <p class="muted small-text">Read-only</p>
+        </dialog>`;
+}
+
+function studioRenderCalendar(r) {
+    if (r !== 'calendar') return false;
+
+    $('#crumb').textContent = 'Calendar';
+    const events = studioCalendarEvents();
+    $('#content').innerHTML = studioCalendar(events);
+
+    function changeMonth(offset) {
+        month = new Date(
+            month.getFullYear(),
+            month.getMonth() + offset,
+            1
+        );
+
+        studioRenderCalendar('calendar');
+    }
+
+    $('#studio-prev-month').onclick = () =>
+        changeMonth(-1);
+
+    $('#studio-next-month').onclick = () =>
+        changeMonth(1);
+
+    $('#studio-today').onclick = () => {
+        month = new Date();
+        studioRenderCalendar('calendar');
+    };
+
+    const dialog = $('#studio-calendar-dialog');
+
+    $('#studio-event-close').onclick = () => {
+        dialog.close();
+    };
+
+    for (const button of $('#content').querySelectorAll(
+        '[data-studio-entry]'
+    )) {
+        button.onclick = () => {
+            const e = events[Number(button.dataset.studioEntry)];
+
+            if (!e) return;
+
+            $('#studio-event-title').textContent = e.title;
+
+            $('#studio-event-details').innerHTML = `
+                <div class="studio-event-meta">
+                    <span>${esc(pretty(e.date))}</span>
+                    <span>${esc(e.type || 'Other')}</span>
+                </div>
+
+                <div class="studio-event-section">
+                    <small class="muted">Associated project</small>
+                    ${calendarProjectLabel(e)}
+                    ${calendarEntryArchived(e)
+                        ? '<small>Archived project</small>'
+                        : ''}
+                </div>
+
+                <div class="studio-event-section">
+                    <small class="muted">Production notes</small>
+                    <p class="studio-event-notes">${esc(
+                        e.notes || 'No notes added.'
+                    )}</p>
+                </div>`;
+
+            dialog.querySelectorAll('a[href]').forEach(link => {
+                link.addEventListener('click', () => dialog.close());
+            });
+
+            if (!dialog.open) dialog.showModal();
+        };
+    }
+
+    return true;
+}
+
+
+// UI-004C — Read-only equipment inventory.
+function studioEquipmentResults() {
+    const results = $('#studio-equipment-results');
+
+    if (results) {
+        results.replaceChildren(
+            studioReadOnly(equipmentCards())
+        );
+    }
+}
+
+function studioRenderEquipment() {
+    $('#crumb').textContent = 'Equipment';
+
+    $('#content').innerHTML = head(
+        'STUDIO DISPLAY',
+        'Equipment inventory',
+        'Browse your gear in read-only mode.'
+    ) + `
+        <div id="studio-equipment-summary"></div>
+
+        <div class="toolbar">
+            <input class="search"
+                id="studio-equipment-search"
+                aria-label="Search equipment"
+                placeholder="Search equipment..."
+                value="${esc(equipSearch)}">
+
+            <select id="studio-equipment-filter"
+                aria-label="Filter equipment category">
+                ${options(
+                    ['All', ...equipmentCategories()],
+                    equipFilter
+                )}
+            </select>
+        </div>
+
+        <div id="studio-equipment-results"></div>`;
+
+    $('#studio-equipment-summary').replaceChildren(
+        studioReadOnly(gearInvestmentPanel())
+    );
+
+    gearRefreshResults(false);
+
+    $('#studio-equipment-search').oninput = event => {
+        equipSearch = event.target.value;
+        gearRefreshResults(false);
+    };
+
+    $('#studio-equipment-filter').onchange = event => {
+        gearPriceFilter = 'all';
+        equipFilter = event.target.value;
+        gearRefreshResults(false);
+    };
+}
+
+// UI-004C — Shared read-only module destinations.
+function studioRenderModules(r) {
+    if (r === 'equipment') {
+        studioRenderEquipment();
+        return true;
+    }
+
+    const allowed = [
+        'analytics',
+        'prints',
+        'sessions'
+    ];
+
+    if (!allowed.includes(r) || !specs[r])
+        return false;
+
+    $('#crumb').textContent =
+        nav.find(n => n[0] === r)?.[1]
+        || 'Studio Display';
+
+    $('#content').replaceChildren(
+        studioReadOnly(modulePage(r))
+    );
+
+    if (r === 'analytics')
+        status21();
+
+    return true;
+}
+
+// UI-004C — Restricted Studio navigation.
+function studioNavigation(tab) {
+    const allowed = [
+        'dashboard', 'projects', 'calendar',
+        'equipment', 'analytics', 'prints',
+        'sessions'
+    ];
+
+    return nav.filter(([key]) =>
+        allowed.includes(key)
+    ).map(([key, label]) => `
+        <a href="#${key}"
+            class="nav-item ${tab===key?'active':''}"
+            ${tab===key?'aria-current="page"':''}>
+            ${icon(key)}
+            <span>${esc(label)}</span>
+        </a>`
+    ).join('');
+}
+
+function studioSetNavigation(open) {
+    const expanded = Boolean(
+        open && studioAccess.isDisplay()
+    );
+
+    document.body.classList.toggle(
+        'studio-nav-open', expanded
+    );
+
+    const button = $('#studio-nav-toggle');
+
+    if (button) {
+        button.setAttribute(
+            'aria-expanded', String(expanded)
+        );
+
+        button.textContent = expanded
+            ? 'Close menu' : 'Menu';
+    }
+
+    return expanded;
+}
+
+function render(){if(!loaded)return;
+    document.body.classList.toggle(
+        'studio-display', studioAccess.isDisplay()
+    );
+    document.body.classList.toggle(
+        'studio-tv',
+        studioAccess.isDisplay() &&
+        studioAccess.layout()==='tv'
+    );
+    if(studioAccess.isDisplay()){
+        const r = route();
+        const tab = r.startsWith('project/')
+            ? 'projects' : r;
+
+        renderLogo();
+
+        const navigation = $('#nav');
+        const previousScroll = navigation.scrollLeft;
+
+        navigation.innerHTML = studioNavigation(tab);
+
+        navigation.onclick = event => {
+            if (event.target.closest('a[href]')) {
+                studioSetNavigation(false);
+            }
+        };
+
+        studioSetNavigation(
+            document.body.classList.contains(
+                'studio-nav-open'
+            )
+        );
+
+        $('#studio-nav-toggle').onclick = () => {
+            studioSetNavigation(
+                !document.body.classList.contains(
+                    'studio-nav-open'
+                )
+            );
+        };
+
+        syncMobileNavigation(
+            navigation, tab, previousScroll
+        );
+        $('#studio-mode-label').textContent =
+            studioAccess.layout()==='tv'
+                ? 'Studio TV'
+                : 'Studio Tablet';
+
+        if(r==='dashboard'){
+            $('#crumb').textContent='Overview';
+            $('#content').replaceChildren(studioOverview());
+
+            mountNasBackupMonitor(true);
+        } else if (
+            studioRenderProjects(r) ||
+            studioRenderCalendar(r) ||
+            studioRenderModules(r)
+        ) {
+            mountNasBackupMonitor(false);
+        } else {
+            const tab = r.startsWith('project/')
+                ? 'projects' : r;
+
+            const title = nav.find(n=>n[0]===tab)?.[1]
+                || 'Studio Display';
+
+            $('#crumb').textContent=title;
+            $('#content').innerHTML=`
+                <section class="panel">
+                    <div class="eyebrow">READ-ONLY</div>
+                    <h1>${esc(title)}</h1>
+                    <p>This destination requires Management access.</p>
+                    <a class="btn ghost" href="#dashboard">
+                        Return to Overview
+                    </a>
+                </section>`;
+
+            mountNasBackupMonitor(false);
+        }
+
+        statusText('Read-only','ok');
+        overviewRefresh.rendered();
+        return;
+    }
+    if(!studioAccess.canWrite())return;
+
+    $('#nav').onclick = null;
+
+    renderLogo();const r=route(),tab=r.startsWith('project/')?'projects':r;aiProjectRestore(r);if(!aiProjectRoute(r))return;const navScroll=$('#nav').scrollLeft;$('#nav').innerHTML=nav.map(([k,t])=>`<a href="#${k}" class="nav-item ${tab===k?'active':''}" ${tab===k?'aria-current="page"':''}>${icon(k)}<span>${t}</span></a>`).join('');syncMobileNavigation($('#nav'),tab,navScroll);$('#crumb').textContent=nav.find(n=>n[0]===tab)?.[1]||'Overview';$('#content').innerHTML=r.startsWith('project/')?detail(r.slice(8))+(projectIsArchived(state.projects.find(p=>p.id===r.slice(8)))?'':aiProjectPanel(r.slice(8))):(specs[r]?modulePage(r):({dashboard,projects,calendar,equipment,settings,ai:aiPage}[r]||dashboard)());if(r==='settings')backupStatus();if(r==='analytics')status21();if(aiProjectView())aiStatus();mountNasBackupMonitor(r==='dashboard');overviewRefresh.rendered();}
 const field=(label,name,value='',kind='text',required=false)=>`<div class="form-field"><label for="f-${name}">${label}</label>${kind==='textarea'?`<textarea id="f-${name}" name="${name}" maxlength="10000" ${required?'required':''}>${esc(value)}</textarea>`:`<input id="f-${name}" name="${name}" type="${kind}" value="${esc(value)}" ${required?'required':''} ${kind==='text'?'maxlength="500"':''}>`}</div>`;
 const selectField=(label,name,arr,val)=>`<div class="form-field"><label for="f-${name}">${label}</label><select id="f-${name}" name="${name}">${options(arr,val)}</select></div>`;
 function openModal(title,fields,save,leadingActions=''){$('#modal').classList.remove('ai34-wide','ai34-film','unbound-shot-editor');
@@ -1440,7 +2511,16 @@ break;case 'prev-month':month=new Date(month.getFullYear(),month.getMonth()-1,1)
 document.addEventListener('change',async e=>{const t=e.target;if(t.id==='project-filter'){filter=t.value;$('#project-results').innerHTML=projectCards();}else if(t.id==='equipment-filter'){equipFilter=t.value;$('#equipment-results').innerHTML=equipmentCards();}else if(t.id==='detail-status'){if(!await update(s=>s.projects.find(x=>x.id===t.dataset.id).status=t.value,'Status updated.'))render();}else if(t.matches('[data-task][type=checkbox]')){if(!await update(s=>s.projects.find(x=>x.id===t.dataset.project)[t.dataset.kind].find(x=>x.id===t.dataset.task).done=t.checked,'Checklist updated.'))render();}});
 document.addEventListener('input',e=>{if(e.target.id==='project-search'){search=e.target.value;$('#project-results').innerHTML=projectCards();}else if(e.target.id==='equipment-search'){equipSearch=e.target.value;$('#equipment-results').innerHTML=equipmentCards();}});
 $('#import-file').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{if(f.size>20*1024*1024)throw Error('Backup exceeds 20 MB.');const x=JSON.parse(await f.text());if(x.format!=='twitchdprints-creator-hub'||![1,2,3].includes(x.version)||!x.state)throw Error('Not a supported Unbound / Creator Hub backup.');if(confirm('Restore the records in this backup? Export your existing records first if needed.'))await update(s=>{s.projects=x.state.projects;s.equipment=x.state.equipment;s.events=x.state.events;if(x.version>=2)for(const k of extraKeys)if(Array.isArray(x.state[k]))s[k]=x.state[k];if(x.version===3)for(const k of extraKeys)if(!Array.isArray(x.state[k]))s[k]=[];},'Backup restored.');}catch(err){toast(err.message,true);}});
-window.addEventListener('hashchange',()=>{render();window.scrollTo(0,0);});load();
+window.addEventListener('hashchange',()=>{
+    if(studioAccess.isDisplay())
+        studioSetNavigation(false);
+
+    render();
+    window.scrollTo(0,0);
+
+    if(studioAccess.isDisplay())
+        $('#content').focus({preventScroll:true});
+});load();
 
 
 
@@ -2447,6 +3527,33 @@ function gearSyncSelection(){
 }
 
 function gearRefreshResults(scroll){
+  if(studioAccess.isDisplay()){
+    const results=$('#studio-equipment-results');
+    if(!results)return;
+
+    const search=$('#studio-equipment-search');
+    const select=$('#studio-equipment-filter');
+
+    if(search)search.value=equipSearch;
+    if(select)select.value=equipFilter;
+
+    studioEquipmentResults();
+    gearSyncSelection();
+
+    if(scroll){
+      const reduced=window.matchMedia(
+        '(prefers-reduced-motion: reduce)'
+      ).matches;
+
+      results.scrollIntoView({
+        behavior:reduced?'auto':'smooth',
+        block:'start'
+      });
+    }
+
+    return;
+  }
+
   const results=document.getElementById('equipment-results');
   if(!results)return;
 

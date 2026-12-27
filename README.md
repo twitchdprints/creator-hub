@@ -2,6 +2,31 @@
 
 Private development baseline, V3.1.5. A local-first creator production workspace with project management, structured shots, filming mode, AI planning, calendar, equipment, and YouTube tracking. Not a public-ready or multi-user service.
 
+## Current release candidate
+
+Unbound v0.3.2-rc.12 is a private development release
+candidate implementing Interactive Studio Display Mode
+(UI-004C).
+
+Management mode provides the existing editing workflow.
+Studio TV and Studio Tablet provide interactive,
+server-enforced read-only access to workspace records
+and monitoring dashboards.
+
+Display permissions are not a separate confidentiality
+boundary. Tabs within one browser profile share
+authentication.
+
+Development regression, isolated browser acceptance,
+Sandbox acceptance and physical device visual acceptance
+have passed. Production deployment requires explicit
+approval. Production remains on v0.3.2-rc.11.3.
+
+Optional Studio browser regression tests are documented
+in [tests/browser/README.md](tests/browser/README.md).
+
+See [RC.12 release notes](docs/releases/v0.3.2-rc.12.md).
+
 ## Start a fresh sandbox
 
 Requirements: Python 3 (tested on 3.13.5 in the build environment), a modern browser. Node.js is useful for JS syntax checks. No pip dependencies.

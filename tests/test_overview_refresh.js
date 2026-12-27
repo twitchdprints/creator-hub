@@ -83,7 +83,7 @@ function harness(initial = null, blocked = false) {
                 ok: true,
                 status: 200,
                 json: async () => ({
-                    version: ctx.version,
+                    mode: 'management', version: ctx.version,
                     state: ctx.state
                 })
             };
@@ -101,6 +101,21 @@ function harness(initial = null, blocked = false) {
 
         mountNasBackupMonitor() {}
     });
+
+    const accessStart = src.indexOf('const studioAccess =');
+    const accessEnd = src.indexOf(
+        'async function load(show=false)', accessStart
+    );
+
+    assert(accessStart >= 0 && accessEnd > accessStart);
+
+    vm.runInContext(
+        src.slice(accessStart, accessEnd), ctx
+    );
+
+    vm.runInContext(
+        "studioAccess.accept('management')", ctx
+    );
 
     vm.runInContext(src.slice(start, end), ctx);
 
@@ -151,6 +166,89 @@ function harness(initial = null, blocked = false) {
 }
 
 (async () => {
+    // Studio refresh must not overwrite Management settings.
+    for (const preference of [null, '0', '60', '120']) {
+        const studio = harness(preference);
+
+        vm.runInContext(
+            "studioAccess.reset(); studioAccess.accept('display');",
+            studio.ctx
+        );
+
+        studio.ctx.fetch = async () => ({
+            ok: true,
+            status: 200,
+            json: async () => ({
+                mode: 'display',
+                version: studio.ctx.version,
+                state: studio.ctx.state
+            })
+        });
+
+        studio.api.rendered();
+
+        assert.deepEqual(studio.delays(), [30000]);
+
+        assert.match(
+            studio.status.textContent,
+            /Auto-refresh: every 30 seconds/
+        );
+
+        await studio.fire(30000);
+
+        assert.equal(studio.logins(), 0);
+        assert.equal(studio.renders(), 0);
+        assert.deepEqual(studio.delays(), [30000]);
+
+        assert.equal(
+            studio.storage.get(studio.key),
+            preference === null ? undefined : preference
+        );
+
+        vm.runInContext(
+            "studioAccess.reset(); studioAccess.accept('management');",
+            studio.ctx
+        );
+
+        studio.api.rendered();
+
+        assert.deepEqual(
+            studio.delays(),
+            preference && preference !== '0'
+                ? [Number(preference) * 1000]
+                : []
+        );
+    }
+
+    console.log(
+        'PASS independent Studio refresh and Management preferences'
+    );
+
+    // A shared browser cookie may change permissions.
+    // Never silently accept the new permission level.
+    for (const mode of ['display', 'invalid', undefined]) {
+        const changed = harness('30');
+        changed.api.rendered();
+
+        changed.ctx.fetch = async () => ({
+            ok: true,
+            status: 200,
+            json: async () => ({
+                mode,
+                version: changed.ctx.version,
+                state: changed.ctx.state
+            })
+        });
+
+        await changed.fire(30000);
+
+        assert.equal(changed.logins(), 1);
+        assert.equal(changed.renders(), 0);
+        assert.equal(changed.ctx.loaded, false);
+    }
+
+    console.log('PASS changed or invalid session rejection');
+
     // Disabled by default and invalid preference fallback.
     for (const value of [null, 'invalid', '15']) {
         const h = harness(value);
@@ -191,7 +289,7 @@ function harness(initial = null, blocked = false) {
         ok: true,
         status: 200,
         json: async () => ({
-            version: 2,
+            mode: 'management', version: 2,
             state: {
                 projects: [{id: 'example'}],
                 equipment: []
@@ -281,7 +379,7 @@ function harness(initial = null, blocked = false) {
         ok: true,
         status: 200,
         json: async () => ({
-            version: 2,
+            mode: 'management', version: 2,
             state: {projects: [], equipment: []}
         })
     });
@@ -396,7 +494,7 @@ function harness(initial = null, blocked = false) {
             ok: true,
             status: 200,
             json: async () => ({
-                version: 2,
+                mode: 'management', version: 2,
                 state: {projects: [], equipment: []}
             })
         });
@@ -421,7 +519,7 @@ function harness(initial = null, blocked = false) {
         ok: true,
         status: 200,
         json: async () => ({
-            version: 4,
+            mode: 'management', version: 4,
             state: {projects: [], equipment: []}
         })
     });

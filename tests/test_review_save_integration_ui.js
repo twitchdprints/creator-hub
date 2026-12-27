@@ -101,6 +101,19 @@ function fixture(){
         c
     );
 
+    // Initialize the actual server-session controller.
+    vm.runInContext(
+        section(
+            'const studioAccess =',
+            'async function load(show=false)'
+        ),
+        c
+    );
+
+    vm.runInContext(
+        "studioAccess.accept('management')", c
+    );
+
     const start=source.indexOf('async function update(');
     const ending='finally{saving=false;overviewRefresh.schedule();}}';
     const end=source.indexOf(ending,start);
@@ -178,11 +191,42 @@ function response(data,status=200){
     return {
         ok:status>=200&&status<300,
         status,
-        json:async()=>data
+        json:async()=>(
+            data && data.state &&
+            !Object.prototype.hasOwnProperty.call(data,'mode')
+                ? {...data,mode:'management'}
+                : data
+        )
     };
 }
 
 async function main(){
+    // Restricted sessions must not enter the save workflow.
+    const restricted=fixture();
+
+    vm.runInContext(
+        "studioAccess.reset(); studioAccess.accept('display');",
+        restricted.c
+    );
+
+    let mutated=false;
+
+    restricted.network(()=>{
+        throw Error('Unexpected restricted request');
+    });
+
+    const allowed=await restricted.c.update(s=>{
+        mutated=true;
+    });
+
+    assert.equal(allowed,false);
+    assert.equal(mutated,false);
+    assert.equal(restricted.requests.length,0);
+    assert.equal(restricted.pending(),null);
+    assert.equal(restricted.c.state.projects.length,0);
+
+    console.log('PASS display session cannot initiate save');
+
     let f=fixture();
 
     // Initial write and verification both fail.
@@ -482,7 +526,14 @@ async function main(){
         authRequests.push([url,options.method]);
 
         if(url==='/api/login'){
-            return response({ok:true});
+            assert.equal(
+                JSON.parse(options.body).mode,
+                'management'
+            );
+            return response({
+                ok:true,
+                mode:'management'
+            });
         }
 
         if(options.method==='PUT'){
@@ -549,7 +600,14 @@ async function main(){
         recoveredRequests.push([url,options.method]);
 
         if(url==='/api/login'){
-            return response({ok:true});
+            assert.equal(
+                JSON.parse(options.body).mode,
+                'management'
+            );
+            return response({
+                ok:true,
+                mode:'management'
+            });
         }
 
         assert.equal(options.method,undefined);
@@ -570,6 +628,104 @@ async function main(){
 
     console.log('PASS committed save recovered after session expiry');
     console.log('PASS authentication recovery prevents duplicate writes');
+
+
+    // Recovery must reject unexpected login permissions.
+    for(const mode of ['display',undefined,'invalid']){
+        f=fixture();
+
+        f.network(()=>response({
+            error:'Session expired'
+        },401));
+
+        await f.submit();
+
+        assert(f.pending());
+        assert(f.pending().authRequired);
+
+        const original=f.pending().body;
+        const before=f.requests.length;
+
+        f.password().value='test-password';
+
+        f.network((options,url)=>{
+            assert.equal(url,'/api/login');
+
+            assert.equal(
+                JSON.parse(options.body).mode,
+                'management'
+            );
+
+            return response({ok:true,mode});
+        });
+
+        await f.submit();
+
+        assert.equal(f.requests.length,before+1);
+        assert.equal(f.pending().body,original);
+        assert.equal(f.pending().authRequired,true);
+        assert.equal(f.completed(),0);
+
+        assert.equal(
+            vm.runInContext(
+                'studioAccess.canWrite()',f.c
+            ),
+            false
+        );
+    }
+
+    console.log('PASS unexpected recovery permissions rejected');
+
+    // A session change during readback must prevent replay.
+    f=fixture();
+
+    f.network(()=>response({
+        error:'Session expired'
+    },401));
+
+    await f.submit();
+
+    const originalRecoveryBody=f.pending().body;
+
+    f.password().value='test-password';
+
+    const staleRequests=[];
+
+    f.network((options,url)=>{
+        staleRequests.push([url,options.method]);
+
+        if(url==='/api/login'){
+            return response({
+                ok:true,
+                mode:'management'
+            });
+        }
+
+        assert.equal(options.method,undefined);
+
+        vm.runInContext(
+            'studioAccess.requireLogin()',f.c
+        );
+
+        return response({
+            version:324,
+            mode:'management',
+            state:{projects:[],ai_chats:[]}
+        });
+    });
+
+    await f.submit();
+
+    assert.deepEqual(staleRequests,[
+        ['/api/login','POST'],
+        ['/api/state',undefined]
+    ]);
+
+    assert.equal(f.pending().body,originalRecoveryBody);
+    assert.equal(f.pending().authRequired,true);
+    assert.equal(f.completed(),0);
+
+    console.log('PASS session change prevents recovery replay');
 
     // Ordinary updates retain the existing save pathway.
     f=fixture();
