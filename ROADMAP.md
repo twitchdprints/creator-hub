@@ -37,3 +37,23 @@ Its version labels are superseded by the pre-1.0 convention.
 - V5: public release subject to product validation, security, licensing and operational readiness.
 
 Use main for accepted baselines and develop for sandbox work. Do not deploy untested changes to production.
+
+## UI-004C — Interactive Studio Display Mode
+
+Status: Implemented and Sandbox-accepted in v0.3.2-rc.12.
+Physical TV and tablet visual acceptance completed December 27,
+2026. Production deployment pending explicit approval.
+Automated regression and isolated browser acceptance passed.
+
+Remaining acceptance:
+- Sandbox deployment and functional verification.
+- Studio TV layout at 165% scaling.
+- Galaxy Tab S9 FE interaction and layout.
+- Live telemetry verification.
+- Explicit production deployment approval.
+
+Deferred beyond RC.12:
+- Persistent Assistant conversation composer.
+- Project last-modified sorting.
+- Broader pre-Alpha onboarding and interface refinement.
+- Additional printer integrations.

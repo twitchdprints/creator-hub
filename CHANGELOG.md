@@ -1,5 +1,43 @@
 # Changelog
 
+## v0.3.2-rc.12 - December 25, 2026
+
+### Added
+- UI-004C: Interactive Studio Display Mode.
+- Management, Studio TV and Studio Tablet sign-in choices.
+- Server-enforced read-only Display permissions.
+- Collapsible Studio navigation.
+- Read-only project, calendar, equipment, analytics,
+  printing and filming schedule views.
+- Automatic Studio Overview refresh every 30 seconds.
+
+### Improved
+- Cross-tab authentication and reauthentication protection.
+- WF-001 save recovery during session changes.
+- Read-only interface wording and navigation accessibility.
+- Read-only calendar detail dialogs and date-tile presentation.
+- Studio equipment filtering and investment summaries.
+- Responsive navigation alignment and unified Studio toolbar.
+- Compact TV dashboard spacing with preserved typography.
+
+### Validation
+- Complete automated regression suite passed.
+- Empty and populated Chromium workspace acceptance passed.
+- Real cross-tab authentication tests passed.
+- Actual automatic refresh verified.
+- No workspace mutations during read-only acceptance.
+- No database schema migration or new runtime dependencies.
+
+### Release status
+- Sandbox and physical device acceptance completed
+  December 27, 2026.
+- Final regression and workspace integrity checks passed.
+- Production deployment approval pending.
+- Production remains on v0.3.2-rc.11.3.
+
+See [RC.12 release notes](docs/releases/v0.3.2-rc.12.md).
+
+
 ## v0.3.2-rc.4 - December 19, 2026
 
 ### Added

@@ -360,8 +360,20 @@ class Handler(SimpleHTTPRequestHandler):
             c=SimpleCookie(self.headers.get('Cookie','')); return c['hub_session'].value if 'hub_session' in c else ''
         except Exception: return ''
 
+    def session_mode(self):
+        with self.auth_lock:
+            session = self.sessions.get(self.token())
+            if not session:
+                return None
+            expires, mode = session
+            if expires <= time.time():
+                return None
+            if mode not in ('management', 'display'):
+                return None
+            return mode
+
     def authorized(self):
-        with self.auth_lock: return self.sessions.get(self.token(),0)>time.time()
+        return self.session_mode() is not None
 
     def same_origin(self):
         origin=self.headers.get('Origin'); host=self.headers.get('Host','')
@@ -378,7 +390,13 @@ class Handler(SimpleHTTPRequestHandler):
             try:
                 n=int(self.headers.get('Content-Length','0'))
                 if not 0<n<=4096: raise ValueError()
-                password=json.loads(self.rfile.read(n)).get('password')
+                body = json.loads(self.rfile.read(n))
+                if not isinstance(body, dict):
+                    raise ValueError('Invalid login payload')
+                password = body.get('password')
+                mode = body.get('mode', 'management')
+                if mode not in ('management', 'display'):
+                    return self.json_response(400, {'error':'Invalid session mode.'})
                 if not isinstance(password,str) or len(password)>1024: raise ValueError()
             except Exception: return self.json_response(400,{'error':'Invalid login.'})
             ip=self.client_address[0]; now=time.time()
@@ -391,10 +409,16 @@ class Handler(SimpleHTTPRequestHandler):
             with self.auth_lock:
                 self.attempts.pop(ip,None)
                 for k in list(self.sessions):
-                    if self.sessions[k]<=now: self.sessions.pop(k,None)
-                self.sessions.pop(self.token(),None); self.sessions[token]=now+86400
-            return self.json_response(200,{'ok':True},self.cookie(token,86400))
-        if not self.authorized(): return self.json_response(401,{'error':'Sign in first.'})
+                    if self.sessions[k][0] <= now:
+                        self.sessions.pop(k, None)
+                self.sessions.pop(self.token(), None)
+                self.sessions[token] = (now + 86400, mode)
+            return self.json_response(200, {'ok':True, 'mode':mode}, self.cookie(token,86400))
+        mode = self.session_mode()
+        if mode is None:
+            return self.json_response(401, {'error':'Sign in first.'})
+        if mode == 'display' and p != '/api/logout':
+            return self.json_response(403, {'error':'Studio Display is read-only.'})
         if p=='/api/logout':
             with self.auth_lock: self.sessions.pop(self.token(),None)
             return self.json_response(200,{'ok':True},self.cookie('',0))
@@ -414,7 +438,20 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         p = urlsplit(self.path).path
-        if p.startswith('/api/') and not self.authorized(): return self.json_response(401,{'error':'Sign in first.'})
+        mode = self.session_mode()
+        if p.startswith('/api/'):
+            if mode is None:
+                return self.json_response(401, {'error':'Sign in first.'})
+            if mode == 'display' and p not in (
+                '/api/state',
+                '/api/youtube',
+                '/api/youtube/status',
+                '/api/backup/status',
+                '/api/nas-backup/status',
+                '/api/workstation-backup/status',
+                '/api/klipper/status',
+            ):
+                return self.json_response(403, {'error':'Unavailable in Studio Display.'})
         if p=='/api/ai/status': return self.json_response(200,self.agent.status())
         if p=='/api/youtube/status': return self.json_response(200,self.youtube.status())
         if p=='/api/backup/status': return self.json_response(200,self.backup.status())
@@ -427,7 +464,7 @@ class Handler(SimpleHTTPRequestHandler):
         if p == '/api/state':
             with _sqlite_closing(sqlite3.connect(self.db_path)) as db, db:
                 version, data = db.execute('SELECT version,data FROM workspace WHERE id=1').fetchone()
-            return self.json_response(200, {'version':version,'state':extend(json.loads(data))})
+            return self.json_response(200, {'version':version,'state':extend(json.loads(data)), 'mode':mode})
         if p not in ('/', '/index.html', '/app.js', '/v2.js', '/v21.js', '/v30.js', '/style.css', '/theme.js', '/favicon.svg', '/favicon-light.svg', '/worksheet34.html', '/worksheet34.js', '/worksheet34.css'):
             return self.send_error(404)
         return super().do_GET()
@@ -439,7 +476,11 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_PUT(self):
         if urlsplit(self.path).path != '/api/state': return self.send_error(404)
-        if not self.authorized(): return self.json_response(401,{'error':'Sign in first.'})
+        mode = self.session_mode()
+        if mode is None:
+            return self.json_response(401, {'error':'Sign in first.'})
+        if mode != 'management':
+            return self.json_response(403, {'error':'Studio Display is read-only.'})
         # Block cross-origin browser requests; the app is intended for a trusted local network.
         origin = self.headers.get('Origin')
         if origin and origin != 'http://' + self.headers.get('Host', '') and origin != 'https://' + self.headers.get('Host', ''):
