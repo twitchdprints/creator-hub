@@ -22,6 +22,18 @@
 - Zero reported browser runtime exceptions.
 - Synthetic workspace integrity and preservation verified.
 
+### Production acceptance
+
+- Deployed and accepted December 28, 2026.
+- Pull request #23; merge commit `12d255e`.
+- All seven production acceptance criteria passed.
+- Equipment Clear Filter functionality verified.
+- Four static runtime files deployed and checksum verified.
+- Workspace revision 343 and content checksum preserved.
+- SQLite integrity verified.
+- No service restart, database migration or new dependencies.
+- Verified application rollback and database snapshots retained.
+
 See [RC.13 release notes](docs/releases/v0.3.2-rc.13.md).
 
 ## v0.3.2-rc.12 - December 25, 2026
@@ -56,8 +68,9 @@ See [RC.13 release notes](docs/releases/v0.3.2-rc.13.md).
 - Sandbox and physical device acceptance completed
   December 27, 2026.
 - Final regression and workspace integrity checks passed.
-- Production deployment approval pending.
-- Production remains on v0.3.2-rc.11.3.
+- RC.12 was subsequently deployed to production.
+- Live RC.12 was verified before the December 28 RC.13 cutover.
+- Superseded in production by RC.13.
 
 See [RC.12 release notes](docs/releases/v0.3.2-rc.12.md).
 
