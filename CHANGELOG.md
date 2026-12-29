@@ -1,5 +1,29 @@
 # Changelog
 
+## v0.3.2-rc.13 - December 28, 2026
+
+### Creator's Assistant (UI-008 / UI-008B)
+
+- Unified conversation workspace with persistent follow-up composer.
+- Chronological conversation presentation by default, with
+  existing user preferences preserved.
+- Automatic scrolling to new responses and reading-position preservation.
+- Character counter, request status and duplicate submission protection.
+- Failed-request draft recovery and unsaved-response protection.
+- Collapsible usage, saved conversations and request configuration.
+- Compact action buttons and consistent panel spacing.
+- Responsive desktop, tablet and mobile composer layouts.
+- Existing consent, project isolation and import safeguards retained.
+
+### Validation
+
+- Full automated regression suite passed.
+- All three Chromium browser acceptance suites passed.
+- Zero reported browser runtime exceptions.
+- Synthetic workspace integrity and preservation verified.
+
+See [RC.13 release notes](docs/releases/v0.3.2-rc.13.md).
+
 ## v0.3.2-rc.12 - December 25, 2026
 
 ### Added

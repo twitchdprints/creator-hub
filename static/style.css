@@ -1796,3 +1796,140 @@ a.cal-project-link:focus-visible{
         padding-block: 8px;
     }
 }
+
+/* UI-008: unified Creator's Assistant composer. */
+.ai32-layout.ai-composer-layout {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.ai-composer-layout .ai-request-config {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 10px 12px;
+    margin-bottom: 12px;
+}
+
+.ai-composer-layout .ai-request-config > summary {
+    cursor: pointer;
+    font-weight: 600;
+}
+
+.ai-composer-layout .ai-request-config-body {
+    padding-top: 10px;
+}
+
+.ai-composer-layout .ai-conversation {
+    min-width: 0;
+    max-height: min(60vh, 680px);
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+}
+
+.ai-composer-layout .ai-composer {
+    min-width: 0;
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+}
+
+.ai-composer-layout #ai-form textarea#ai-question {
+    width: 100%;
+    min-height: 90px;
+    resize: vertical;
+}
+
+.ai-composer-layout #ai-question-count {
+    text-align: right;
+    margin: 4px 0;
+}
+
+.ai-composer-layout .ai-response-actions .card-bottom {
+    flex-wrap: wrap;
+}
+
+@media (max-width: 760px), (pointer: coarse) {
+    .ai-composer-layout #ai-form button,
+    .ai-composer-layout .ai-request-config > summary {
+        min-height: 44px;
+    }
+}
+
+
+/* UI-008B: compact Assistant secondary panels. */
+.ai-secondary-panel > summary {
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 14px;
+    overflow-wrap: anywhere;
+}
+
+.ai-secondary-panel[open] > summary {
+    margin-bottom: 12px;
+}
+
+.ai-secondary-body {
+    min-width: 0;
+}
+
+.ai-secondary-panel .panel-head {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+}
+
+.ai32-history .card-bottom > .btn {
+    flex: 0 0 auto;
+}
+
+.ai-usage-actions > div {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+@media (max-width: 760px), (pointer: coarse) {
+    .ai-secondary-panel > summary {
+        min-height: 44px;
+        align-content: center;
+    }
+
+    .ai-secondary-panel .btn {
+        min-height: 44px;
+    }
+}
+
+
+/* UI-008B: final Assistant visual polish. */
+.ai-secondary-panel {
+    margin-bottom: 10px;
+}
+
+.ai-composer-layout {
+    margin-bottom: 10px;
+}
+
+.ai-composer-layout .ai-response-actions .card-bottom > .btn,
+.ai-composer-layout .ai-composer .card-bottom > .btn {
+    flex: 0 0 auto;
+}
+
+.ai-composer-layout .ai-composer .card-bottom {
+    justify-content: flex-end;
+}
+
+.ai-composer-layout .ai-composer button[type="submit"] {
+    min-width: 110px;
+}
+
+.ai-composer-layout .ai-response-actions {
+    margin-top: 12px;
+}
+
+@media (max-width: 760px), (pointer: coarse) {
+    .ai-composer-layout .ai-response-actions .btn,
+    .ai-composer-layout .ai-composer .btn {
+        min-height: 44px;
+        max-width: 100%;
+        white-space: normal;
+    }
+}

@@ -116,5 +116,6 @@ PY
 
 run_suite studio_functional_test.js
 run_suite studio_responsive_test.js
+run_suite assistant_composer_test.js
 
-echo "PASS: Optional Studio browser acceptance suite"
+echo "PASS: Optional Studio and Assistant browser acceptance suites"
