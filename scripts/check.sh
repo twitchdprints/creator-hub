@@ -80,3 +80,12 @@ node tests/test_studio_session_events.js
 # RC.14 — Project modification tracking and sorting
 PYTHONPATH=. python3 tests/test_project_modified.py
 node tests/test_project_sort_ui.js
+
+# EQ-001 — Equipment lifecycle protection
+PYTHONPATH=. python3 tests/test_equipment_archive.py
+
+# EQ-001 — Archive-aware AI equipment context
+PYTHONPATH=. python3 tests/test_equipment_ai_context.py
+
+# EQ-001 — Equipment category protection
+node tests/test_equipment_categories.js

@@ -84,13 +84,163 @@ def apply_project_modified_metadata(previous, proposed, now=None):
         effective = stamp
 
         if old_stamp is not None and effective <= old_stamp:
-            effective = old_stamp + timedelta(microseconds=1)
+            try:
+                effective = old_stamp + timedelta(microseconds=1)
+            except OverflowError:
+                # An extreme imported timestamp must not prevent
+                # subsequent editing of the project.
+                effective = stamp
 
         project['modifiedAt'] = effective.isoformat(
             timespec='microseconds'
         ).replace('+00:00', 'Z')
 
     return proposed
+
+
+# EQ-001: equipment lifecycle metadata.
+def valid_equipment_archive(item):
+    archived = item.get('archived', False)
+
+    if type(archived) is not bool:
+        return False
+
+    if not archived:
+        return 'archivedAt' not in item
+
+    return project_modified_datetime(
+        item.get('archivedAt')
+    ) is not None
+
+
+def equipment_archive_content(item):
+    return {
+        key: value for key, value in item.items()
+        if key not in ('archived', 'archivedAt')
+    }
+
+
+def equipment_reference_locations(state, item):
+    """Conservative dependency checks for legacy text references."""
+    import unicodedata
+
+    def normalize(value):
+        value = unicodedata.normalize('NFKC', str(value))
+        value = re.sub(r'[–—−]', '-', value)
+        return ' '.join(value.casefold().split())
+
+    name = normalize(item.get('name', ''))
+    ident = item.get('id', '')
+    matches = []
+
+    def contains_reference(value):
+        if isinstance(value, str):
+            normalized = normalize(value)
+            return bool(
+                (name and name in normalized)
+                or (ident and ident == value)
+            )
+
+        if isinstance(value, dict):
+            return any(
+                contains_reference(v)
+                for v in value.values()
+            )
+
+        if isinstance(value, list):
+            return any(
+                contains_reference(v)
+                for v in value
+            )
+
+        return False
+
+    for key in (
+        'projects',
+        'presets',
+        'ai_chats',
+        'ai_reports',
+        'sessions',
+        'experiments',
+        'events',
+        'prints',
+    ):
+        for record in state.get(key, []):
+            if not isinstance(record, dict):
+                continue
+
+            if contains_reference(record):
+                matches.append({
+                    'collection': key,
+                    'id': record.get('id', '')
+                })
+
+    return matches
+
+
+def equipment_transition_error(previous, proposed, intent=None):
+    before = {
+        item['id']: item
+        for item in previous.get('equipment', [])
+    }
+
+    after = {
+        item['id']: item
+        for item in proposed.get('equipment', [])
+    }
+
+    changes = []
+
+    for ident, item in after.items():
+        if ident not in before and item.get('archived', False):
+            return 'Add equipment before archiving it.'
+
+    for ident, old in before.items():
+        new = after.get(ident)
+        was_archived = old.get('archived', False)
+
+        if new is None:
+            if not was_archived:
+                return 'Archive equipment before permanently deleting it.'
+
+            if (
+                equipment_reference_locations(previous, old)
+                or equipment_reference_locations(proposed, old)
+            ):
+                return (
+                    'Equipment is referenced by historical records. '
+                    'Keep it archived instead of deleting it.'
+                )
+
+            changes.append({
+                'equipmentId': ident,
+                'action': 'delete'
+            })
+            continue
+
+        is_archived = new.get('archived', False)
+
+        if was_archived != is_archived:
+            if equipment_archive_content(old) != equipment_archive_content(new):
+                return 'Save equipment changes separately from archiving or restoration.'
+
+            changes.append({
+                'equipmentId': ident,
+                'action': 'archive' if is_archived else 'restore'
+            })
+
+        elif was_archived and old != new:
+            return 'Restore archived equipment before editing it.'
+
+    if not changes:
+        if intent is not None:
+            return 'No matching equipment archive operation.'
+        return None
+
+    if len(changes) != 1 or intent != changes[0]:
+        return 'Use the explicit equipment Archive, Restore or Delete action.'
+
+    return None
 
 
 def valid_project_archive(project):
@@ -317,6 +467,7 @@ def valid_state(s):
                             if k!='shots' or not isinstance(c,dict) or not set(c)<= {'focal', 'fps', 'shutter', 'aperture', 'lighting', 'movement', 'duration', 'body', 'lens', 'resolution', 'iso', 'wb', 'profile', 'focus', 'stabilization', 'orientation', 'preset', 'exposure', 'nd'} or not all(isinstance(v,str) and len(v)<=250 for v in c.values()): return False
             elif key == 'equipment':
                 if not string_fields(x, ['name','category','condition','notes']): return False
+                if not valid_equipment_archive(x): return False
                 if 'purchaseCost' in x:
                     import re
                     cost = x['purchaseCost']
@@ -583,6 +734,31 @@ class Handler(SimpleHTTPRequestHandler):
                     'error': 'Invalid backup restoration intent.'
                 })
 
+            equipment_action = body.get('equipmentAction')
+
+            if equipment_action is not None:
+                if (
+                    not isinstance(equipment_action, dict)
+                    or set(equipment_action) != {'equipmentId', 'action'}
+                    or not isinstance(equipment_action['equipmentId'], str)
+                    or not 0 < len(equipment_action['equipmentId']) <= 200
+                    or equipment_action['action'] not in (
+                        'archive', 'restore', 'delete'
+                    )
+                ):
+                    return self.json_response(400, {
+                        'error': 'Invalid equipment lifecycle request.'
+                    })
+
+                if (
+                    backup_restore
+                    or body.get('archiveAction') is not None
+                    or body.get('chatAssociation') is not None
+                ):
+                    return self.json_response(400, {
+                        'error': 'Equipment lifecycle actions must be separate operations.'
+                    })
+
             if backup_restore:
                 if body.get('archiveAction') is not None or body.get('chatAssociation') is not None:
                     return self.json_response(400, {
@@ -620,6 +796,47 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.json_response(
                     409, {'error':association_error}
                 )
+
+            # EQ-001: protect equipment records during workspace saves.
+            if not backup_restore:
+                equipment_error = equipment_transition_error(
+                    previous,
+                    body['state'],
+                    equipment_action
+                )
+
+                if equipment_error:
+                    return self.json_response(409, {
+                        'error': equipment_error
+                    })
+
+                if equipment_action is not None:
+                    # A lifecycle operation must not alter unrelated data.
+                    if any(
+                        previous[key] != body['state'][key]
+                        for key in previous
+                        if key != 'equipment'
+                    ):
+                        return self.json_response(409, {
+                            'error': 'Equipment actions must not change unrelated workspace records.'
+                        })
+
+                    target = equipment_action['equipmentId']
+
+                    before_other = [
+                        item for item in previous['equipment']
+                        if item['id'] != target
+                    ]
+
+                    after_other = [
+                        item for item in body['state']['equipment']
+                        if item['id'] != target
+                    ]
+
+                    if before_other != after_other:
+                        return self.json_response(409, {
+                            'error': 'Unrelated equipment records must remain unchanged.'
+                        })
 
             # Generate modification metadata only after all
             # workspace permission and transition checks pass.

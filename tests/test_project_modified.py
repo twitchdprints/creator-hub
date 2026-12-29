@@ -117,5 +117,30 @@ class ProjectModifiedTests(unittest.TestCase):
         self.assertEqual(self.before, original)
 
 
+    def test_extreme_timestamp_recovery(self):
+        self.before['projects'][0]['modifiedAt'] = (
+            '9999-12-31T23:59:59.999999Z'
+        )
+        self.after = copy.deepcopy(self.before)
+        self.after['projects'][0]['title'] = 'Updated'
+
+        self.assertEqual(
+            self.apply()[0]['modifiedAt'],
+            self.new
+        )
+
+    def test_backward_clock(self):
+        self.before['projects'][0]['modifiedAt'] = (
+            '2026-12-30T12:00:00.000000Z'
+        )
+        self.after = copy.deepcopy(self.before)
+        self.after['projects'][0]['title'] = 'Updated'
+
+        self.assertEqual(
+            self.apply()[0]['modifiedAt'],
+            '2026-12-30T12:00:00.000001Z'
+        )
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

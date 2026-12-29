@@ -288,11 +288,11 @@ function reviewSaveComparable(workspace){
     return comparable;
 }
 
-async function update(mutator,message='Saved.',archiveAction=null,chatAssociation=null,reviewComplete=null,backupRestore=false) {if(!studioAccess.canWrite()){toast('Management access required.',true);return false;}if(!loaded||saving||reviewSavePending){toast('Please wait for the current save or reconnect.',true);return false;}let next=copy(state);mutator(next);
+async function update(mutator,message='Saved.',archiveAction=null,chatAssociation=null,reviewComplete=null,backupRestore=false,equipmentAction=null) {if(!studioAccess.canWrite()){toast('Management access required.',true);return false;}if(!loaded||saving||reviewSavePending){toast('Please wait for the current save or reconnect.',true);return false;}let next=copy(state);mutator(next);
 if(reviewComplete)return reviewSaveStart(
     next,message,chatAssociation,reviewComplete
 );
-saving=true;overviewRefresh.invalidate();statusText('Saving…');try{const r=await fetch('/api/state',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({version,state:next,...(archiveAction?{archiveAction}:{}),...(chatAssociation?{chatAssociation}:{}),...(backupRestore?{backupRestore:true}:{})})});const x=await r.json();if(r.status===401){loginView();return false;}if(!r.ok)throw Error(x.error||'Save failed.');state=applySavedProjectMetadata(next,x.projectModifiedAt);version=x.version;statusText('● Saved locally','ok');render();toast(message);return true;}catch(e){statusText('Not saved','error');toast(e.message,true);render();return false;}finally{saving=false;overviewRefresh.schedule();}}
+saving=true;overviewRefresh.invalidate();statusText('Saving…');try{const r=await fetch('/api/state',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({version,state:next,...(archiveAction?{archiveAction}:{}),...(chatAssociation?{chatAssociation}:{}),...(backupRestore?{backupRestore:true}:{}),...(equipmentAction?{equipmentAction}:{})})});const x=await r.json();if(r.status===401){loginView();return false;}if(!r.ok)throw Error(x.error||'Save failed.');state=applySavedProjectMetadata(next,x.projectModifiedAt);version=x.version;statusText('● Saved locally','ok');render();toast(message);return true;}catch(e){statusText('Not saved','error');toast(e.message,true);render();return false;}finally{saving=false;overviewRefresh.schedule();}}
 
 // WF-001E: verify uncertain review saves without writing again.
 function reviewSaveCanonical(value){
@@ -1517,6 +1517,33 @@ function gearInvestment(items){
   };
 }
 
+// EQ-001 — Equipment lifecycle and investment.
+let gearArchiveFilter =
+  typeof location!=='undefined' &&
+  location.hash==='#equipment/all'?'all':'active';
+
+function gearIsArchived(item){
+  return item.archived === true;
+}
+
+function gearMatchesArchive(item,mode){
+  return mode === 'all' ||
+    (mode === 'active' && !gearIsArchived(item)) ||
+    (mode === 'archived' && gearIsArchived(item));
+}
+
+function gearLifecycleInvestment(items){
+  return {
+    active: gearInvestment(
+      items.filter(item=>!gearIsArchived(item))
+    ),
+    archived: gearInvestment(
+      items.filter(gearIsArchived)
+    ),
+    lifetime: gearInvestment(items)
+  };
+}
+
 let gearPriceFilter='all';
 
 function gearMatchesPrice(item,mode){
@@ -1527,25 +1554,32 @@ function gearMatchesPrice(item,mode){
 }
 
 function gearInvestmentPanel(){
-  const data=gearInvestment(state.equipment);
+  const lifecycle=gearLifecycleInvestment(state.equipment);
+  const data=lifecycle.lifetime;
 
   return `<section class="panel investment-panel"
     aria-labelledby="investment-heading">
     <div class="panel-head">
       <h2 id="investment-heading">Equipment investment</h2>
-      <span class="muted small-text">USD · All equipment</span>
+      <span class="muted small-text">USD · Active and retained equipment</span>
     </div>
 
     <div class="investment-summary">
       <button type="button" class="investment-action"
+        data-gear-mode="active-investment">
+        <span class="muted small-text">Active investment</span>
+        <strong class="investment-total">${gearMoney(lifecycle.active.total)}</strong>
+      </button>
+      <button type="button" class="investment-action"
         data-gear-mode="all">
-        <span class="muted small-text">Total investment</span>
+        <span class="muted small-text">Lifetime investment</span>
         <strong class="investment-total">${gearMoney(data.total)}</strong>
       </button>
       <button type="button" class="investment-action"
         data-gear-mode="all">
         <span class="muted small-text">Equipment items</span>
         <strong>${data.count}</strong>
+        <small>${lifecycle.active.count} active · ${lifecycle.archived.count} archived</small>
       </button>
       <button type="button" class="investment-action"
         data-gear-mode="priced">
@@ -1588,9 +1622,80 @@ function gearInvestmentPanel(){
   </section>`;
 }
 
-function equipmentCards(){const a=state.equipment.filter(x=>gearMatchesPrice(x,gearPriceFilter)&&(equipFilter==='All'||(x.category||'Uncategorized')===equipFilter)&&`${x.name} ${x.notes}`.toLowerCase().includes(equipSearch.toLowerCase()));
+// EQ-001 — Equipment lifecycle controls.
+function gearArchiveSelect(id){
+  return `<select id="${esc(id)}"
+    aria-label="Filter equipment archive status">
+    <option value="active"
+      ${gearArchiveFilter==='active'?'selected':''}>Active</option>
+    <option value="archived"
+      ${gearArchiveFilter==='archived'?'selected':''}>Archived</option>
+    <option value="all"
+      ${gearArchiveFilter==='all'?'selected':''}>All equipment</option>
+  </select>`;
+}
+
+function gearLifecycleActions(item){
+  if(gearIsArchived(item)){
+    return btn('Restore','restore-equipment','ghost',item.id)
+      +btn('Delete permanently','delete-equipment','danger',item.id);
+  }
+
+  return btn('Edit item','edit-equipment','ghost',item.id)
+    +btn('Archive','archive-equipment','ghost',item.id);
+}
+
+async function gearLifecycleAction(id,action){
+  const item=state.equipment.find(x=>x.id===id);
+
+  if(!item||!studioAccess.canWrite())return false;
+
+  const archived=gearIsArchived(item);
+
+  if(action==='archive'&&archived)return false;
+  if(action!=='archive'&&!archived)return false;
+  if(!['archive','restore','delete'].includes(action))return false;
+
+  const prompts={
+    archive:'Archive '+item.name+'? Historical records and purchase costs will be preserved.',
+    restore:'Restore '+item.name+' to active equipment?',
+    delete:'Permanently delete '+item.name+'? This removes its inventory record and recorded purchase cost. This action cannot be undone.'
+  };
+
+  if(!confirm(prompts[action]))return false;
+
+  const messages={
+    archive:'Equipment archived.',
+    restore:'Equipment restored.',
+    delete:'Equipment permanently deleted.'
+  };
+
+  return update(s=>{
+    if(action==='delete'){
+      s.equipment=s.equipment.filter(x=>x.id!==id);
+      return;
+    }
+
+    const target=s.equipment.find(x=>x.id===id);
+
+    if(action==='archive'){
+      target.archived=true;
+      target.archivedAt=new Date().toISOString();
+    }else{
+      delete target.archived;
+      delete target.archivedAt;
+    }
+  },messages[action],null,null,null,false,{
+    equipmentId:id,
+    action
+  });
+}
+
+function equipmentCards(){const a=state.equipment.filter(x=>gearMatchesArchive(x,gearArchiveFilter)&&gearMatchesPrice(x,gearPriceFilter)&&(equipFilter==='All'||(x.category||'Uncategorized')===equipFilter)&&`${x.name} ${x.notes}`.toLowerCase().includes(equipSearch.toLowerCase()));
 const filtered=gearInvestment(a);
 const labels=[];
+if(gearArchiveFilter==='archived')labels.push('Archived equipment');
+if(gearArchiveFilter==='all')labels.push('All equipment');
 if(equipFilter!=='All')labels.push(equipFilter);
 if(gearPriceFilter==='missing')labels.push('Missing prices');
 if(gearPriceFilter==='priced')labels.push('Prices recorded');
@@ -1598,17 +1703,17 @@ if(equipSearch)labels.push('Search results');
 
 const summary=`<div class="gear-filter-summary">
   <div role="status" aria-live="polite">
-    <strong>${esc(labels.join(' · ')||'All equipment')}</strong>
+    <strong>${esc(labels.join(' · ')||'Active equipment')}</strong>
     <small>${a.length} item${a.length===1?'':'s'} ·
     ${filtered.priced?gearMoney(filtered.total)+' invested':'No recorded costs'}</small>
   </div>
   ${labels.length?'<button type="button" class="btn ghost small" data-gear-mode="clear">Clear filters</button>':''}
 </div>`;
 
-return summary+(a.length?`<div class="card-grid">${a.map(x=>`<article class="equipment-card"><div class="card-top"><span class="metric-icon">${icon('equipment')}</span><span class="status">${esc(x.condition)}</span></div><h2>${esc(x.name)}</h2><span class="muted small-text">${esc(x.category)}</span>
+return summary+(a.length?`<div class="card-grid">${a.map(x=>`<article class="equipment-card"><div class="card-top"><span class="metric-icon">${icon('equipment')}</span><span class="status">${gearIsArchived(x)?'Archived · ':''}${esc(x.condition)}</span></div><h2>${esc(x.name)}</h2><span class="muted small-text">${esc(x.category)}</span>
 <div class="gear-purchase-cost">${gearCostCents(x.purchaseCost)===null?'<span class="muted small-text">Price not recorded</span>':gearMoney(gearCostCents(x.purchaseCost))}</div>
-<p class="card-description">${esc(x.notes||'No notes added.')}</p><div class="card-bottom">${btn('Edit item','edit-equipment','ghost',x.id)}${btn('Delete','delete-equipment','danger',x.id)}</div></article>`).join('')}</div>`:empty('equipment','No matching equipment',state.equipment.length?'Try changing your search or filter.':'Catalog your cameras, lenses, lights and other gear.',btn('+ Add gear','new-equipment','ghost small')));}
-function equipment(){return head('GEAR LIBRARY','Equipment inventory','Keep track of your gear, condition and notes.',btn('+ Add gear','new-equipment'))+gearInvestmentPanel()+`<div class="toolbar">${btn('Manage categories','21-categories','ghost')} ${btn('Bulk import','21-import','ghost','equipment')}</div><div class="toolbar"><input class="search" id="equipment-search" aria-label="Search equipment" placeholder="Search equipment…" value="${esc(equipSearch)}"><select id="equipment-filter" aria-label="Filter equipment category">${options(['All',...equipmentCategories()],equipFilter)}</select></div><div id="equipment-results">${equipmentCards()}</div>`;}
+<p class="card-description">${esc(x.notes||'No notes added.')}</p><div class="card-bottom">${gearLifecycleActions(x)}</div></article>`).join('')}</div>`:empty('equipment','No matching equipment',state.equipment.length?'Try changing your search or filter.':'Catalog your cameras, lenses, lights and other gear.',btn('+ Add gear','new-equipment','ghost small')));}
+function equipment(){return head('GEAR LIBRARY','Equipment inventory','Keep track of your gear, condition and notes.',btn('+ Add gear','new-equipment'))+gearInvestmentPanel()+`<div class="toolbar">${btn('Manage categories','21-categories','ghost')} ${btn('Bulk import','21-import','ghost','equipment')}</div><div class="toolbar"><input class="search" id="equipment-search" aria-label="Search equipment" placeholder="Search equipment…" value="${esc(equipSearch)}"><select id="equipment-filter" aria-label="Filter equipment category">${options(['All',...equipmentCategories()],equipFilter)}</select>${gearArchiveSelect('equipment-archive-filter')}</div><div id="equipment-results">${equipmentCards()}</div>`;}
 function calendar(){const y=month.getFullYear(),m=month.getMonth(),first=new Date(y,m,1),start=new Date(y,m,1-first.getDay()),all=entries().filter(e=>ai34Filter==='All'||ai34Category(e)===ai34Filter),days=Array.from({length:42},(_,i)=>new Date(start.getFullYear(),start.getMonth(),start.getDate()+i));const monthEvents=all.filter(e=>e.date.startsWith(`${y}-${String(m+1).padStart(2,'0')}`));return head('SCHEDULING','Content calendar','See publish dates, filming sessions and production milestones.')+`<section class="panel calendar-panel"><div class="panel-head"><div class="calendar-controls"><button class="icon-btn" data-action="prev-month" aria-label="Previous month">‹</button><h2>${first.toLocaleDateString(undefined,{month:'long',year:'numeric'})}</h2><button class="icon-btn" data-action="next-month" aria-label="Next month">›</button></div>${btn('Today','today-month','ghost small')}</div>${ai34CalendarTools()}<div class="calendar-grid">${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(d=>`<div class="weekday">${d}</div>`).join('')}${days.map(d=>{const key=dateKey(d);return `<div class="day ${d.getMonth()!==m?'other':''} ${key===today()?'today':''}"><button class="daynum" data-action="new-event" data-id="${key}" aria-label="Add event on ${key}">${d.getDate()}</button>${all.filter(e=>e.date===key).map(e=>`<button class="event-chip ${e.project?'':'custom'} ${ai34Color(e)}" title="${esc(e.title)}" data-action="${calendarEntryArchived(e)||e.project?'open-project':e.session?'v2-edit':'edit-event'}" data-id="${esc(calendarEntryArchived(e)?(e.project===true?e.id:e.linkedProject||e.projectId):e.session?'sessions:'+e.id:e.id)}">${esc(e.title)}</button>`).join('')}</div>`;}).join('')}</div></section><section class="panel agenda"><div class="panel-head"><h2>Monthly agenda</h2><span class="muted small-text">${monthEvents.length} scheduled</span></div>${monthEvents.length?monthEvents.map(eventRow).join(''):empty('calendar','No scheduled content','Click a day to add an event or assign a publish date to a project.')}</section>`;}
 function settings(){return head('WORKSPACE','Settings & backups','Your data stays on the computer hosting Unbound.')+`<div class="notice">Password login is enabled; HTTP is not encrypted. Use a trusted private network only. Never expose port 8787 directly to the internet.</div><div class="settings-grid">${UnboundTheme.settingsPanel()}${overviewRefresh.settingsPanel()}<section class="panel"><div class="panel-head"><h2>Export workspace</h2></div><p>Download a JSON backup of all workspace modules (excluding credentials).</p>${btn('Download backup','export')}</section><section class="panel"><div class="panel-head"><h2>Restore workspace</h2></div><p>Import a previously exported backup. V2.1 backups replace all workspace records; older backups replace only the modules they contain. Export first.</p>${btn('Import backup','import','ghost')}</section><section class="panel"><div class="panel-head"><h2>Sample workspace</h2></div><p>Add example projects and gear inspired by TwitchdPrints. Existing records are preserved.</p>${btn('Add sample data','sample','ghost')}</section><section class="panel"><div class="panel-head"><h2>Local storage</h2></div><p>Data is saved in the server’s SQLite database and shared across browsers connected to this server. Use Refresh to see changes made on another device.</p><p>Projects: ${state.projects.length} · Equipment: ${state.equipment.length} · Events: ${state.events.length}</p></section>${backupPanel()}${brandingPanel()}</div>`;}
 
@@ -2285,6 +2390,9 @@ function studioRenderEquipment() {
             </select>
         </div>
 
+        <div class="toolbar">
+            ${gearArchiveSelect('studio-equipment-archive-filter')}
+        </div>
         <div id="studio-equipment-results"></div>`;
 
     $('#studio-equipment-summary').replaceChildren(
@@ -2479,7 +2587,11 @@ const selectField=(label,name,arr,val)=>`<div class="form-field"><label for="f-$
 function openModal(title,fields,save,leadingActions=''){$('#modal').classList.remove('ai34-wide','ai34-film','unbound-shot-editor');
 if(title==='Edit shot')$('#modal').classList.add('unbound-shot-editor');if(title==='Review production plan')$('#modal').classList.add('ai34-wide');ai34ModalMessage('',false);$('#modal-title').textContent=title;$('#modal-fields').innerHTML=fields;$('#modal-leading-actions').innerHTML=leadingActions;modalSave=save;$('#modal').showModal();$('#modal-fields').querySelector('input,select,textarea')?.focus();}
 function projectModal(id){const p=state.projects.find(x=>x.id===id);if(projectIsArchived(p)){toast('Restore this project before editing.',true);return;}openModal(p?'Edit project':'New video project',field('Project title','title',p?.title,'text',true)+`<div class="form-row">${selectField('Content type','type',types,p?.type||types[0])}${selectField('Production status','status',statuses,p?.status||statuses[0])}</div>`+field('Target publish date','date',p?.date,'date')+field('Description / creative notes','description',p?.description,'textarea'),async f=>{if(!f.title.trim())return false;const record={...p,...f,title:f.title.trim(),id:p?.id||uid(),shots:p?.shots||[],checklist:p?.checklist||[]};const ok=await update(s=>{if(p)s.projects=s.projects.map(x=>x.id===p.id?record:x);else s.projects.push(record);},p?'Project updated.':'Project created.');if(ok&&!p)go('project/'+record.id);return ok;});}
-function equipModal(id){const p=state.equipment.find(x=>x.id===id);openModal(p?'Edit gear':'Add equipment',field('Equipment name','name',p?.name,'text',true)+`<div class="form-row">${selectField('Category','category',equipmentCategories(),p?.category||equipmentCategories()[0])}${selectField('Condition','condition',conditions,p?.condition||conditions[0])}</div>`+`<div class="form-field">
+function equipModal(id){const p=state.equipment.find(x=>x.id===id);
+if(p&&gearIsArchived(p)){
+  toast('Restore archived equipment before editing it.',true);
+  return;
+}openModal(p?'Edit gear':'Add equipment',field('Equipment name','name',p?.name,'text',true)+`<div class="form-row">${selectField('Category','category',equipmentCategories(),p?.category||equipmentCategories()[0])}${selectField('Condition','condition',conditions,p?.condition||conditions[0])}</div>`+`<div class="form-field">
 <label for="gear-purchase-cost">Purchase cost (USD, optional)</label>
 <input id="gear-purchase-cost" name="purchaseCost"
 type="text" inputmode="decimal" maxlength="12"
@@ -2617,7 +2729,12 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-acti
         if(await update(s=>s.projects=s.projects.filter(x=>x.id!==id),'Project deleted.'))go('projects');
     }
     break;
-}case 'new-equipment':equipModal();break;case 'edit-equipment':equipModal(id);break;case 'delete-equipment':if(confirm('Delete this equipment record?'))await update(s=>s.equipment=s.equipment.filter(x=>x.id!==id),'Equipment deleted.');break;case 'new-event':eventModal(null,id);break;case 'edit-event':eventModal(id);break;case 'delete-event':
+}case 'new-equipment':equipModal();break;case 'edit-equipment':equipModal(id);break;case 'archive-equipment':
+await gearLifecycleAction(id,'archive');break;
+case 'restore-equipment':
+await gearLifecycleAction(id,'restore');break;
+case 'delete-equipment':
+await gearLifecycleAction(id,'delete');break;case 'new-event':eventModal(null,id);break;case 'edit-event':eventModal(id);break;case 'delete-event':
 if(calendarEntryArchived(state.events.find(x=>x.id===id)||{})){
     toast('Restore the project before deleting its calendar history.',true);
     break;
@@ -3643,9 +3760,14 @@ function gearSyncSelection(){
 
   document.querySelectorAll('.investment-action[data-gear-mode]').forEach(b=>{
     const mode=b.dataset.gearMode;
-    const active=mode==='all'
-      ? equipFilter==='All'&&gearPriceFilter==='all'&&!equipSearch
-      : gearPriceFilter===mode;
+    const unfiltered=equipFilter==='All'&&
+      gearPriceFilter==='all'&&!equipSearch;
+
+    const active=mode==='active-investment'
+      ? gearArchiveFilter==='active'&&unfiltered
+      : mode==='all'
+        ? gearArchiveFilter==='all'&&unfiltered
+        : gearArchiveFilter==='all'&&gearPriceFilter===mode;
     b.setAttribute('aria-pressed',String(active));
   });
 }
@@ -3657,6 +3779,8 @@ function gearRefreshResults(scroll){
 
     const search=$('#studio-equipment-search');
     const select=$('#studio-equipment-filter');
+    const archiveSelect=$('#studio-equipment-archive-filter');
+    if(archiveSelect)archiveSelect.value=gearArchiveFilter;
 
     if(search)search.value=equipSearch;
     if(select)select.value=equipFilter;
@@ -3683,6 +3807,8 @@ function gearRefreshResults(scroll){
 
   const search=document.getElementById('equipment-search');
   const select=document.getElementById('equipment-filter');
+  const archiveSelect=document.getElementById('equipment-archive-filter');
+  if(archiveSelect)archiveSelect.value=gearArchiveFilter;
 
   if(search)search.value=equipSearch;
   if(select)select.value=equipFilter;
@@ -3709,12 +3835,20 @@ document.addEventListener('click',e=>{
   const category=b.dataset.gearCategory;
   const mode=b.dataset.gearMode;
 
+  if(mode==='clear'){
+    gearArchiveFilter='active';
+  }else if(mode==='active-investment'){
+    gearArchiveFilter='active';
+  }else{
+    gearArchiveFilter='all';
+  }
+
   if(category!==undefined){
     equipFilter=equipFilter===category?'All':category;
     gearPriceFilter='all';
   }else{
     equipFilter='All';
-    gearPriceFilter=mode==='clear'||mode==='all'
+    gearPriceFilter=mode==='clear'||mode==='all'||mode==='active-investment'
       ?'all'
       :gearPriceFilter===mode?'all':mode;
   }
@@ -3739,9 +3873,25 @@ document.addEventListener('input',e=>{
 
 window.addEventListener('hashchange',()=>{
   if(location.hash==='#equipment/all'){
+    gearArchiveFilter='all';
     gearPriceFilter='all';
     gearRefreshResults(false);
   }
+});
+
+// EQ-001 — Equipment lifecycle filter.
+document.addEventListener('change',event=>{
+  if(![
+    'equipment-archive-filter',
+    'studio-equipment-archive-filter'
+  ].includes(event.target.id))return;
+
+  const mode=event.target.value;
+
+  if(!['active','archived','all'].includes(mode))return;
+
+  gearArchiveFilter=mode;
+  gearRefreshResults(false);
 });
 
 /* UI-006A — Read-only Klipper monitor */

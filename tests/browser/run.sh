@@ -105,8 +105,19 @@ with sqlite3.connect(
         'SELECT version,data FROM workspace'
     ).fetchone()
 
-    assert list(actual) == expected, \
-        'Synthetic workspace unexpectedly changed'
+    lifecycle = root / 'expected-final-state.json'
+
+    if lifecycle.exists():
+        assert actual[0] > expected[0], \
+            'Lifecycle test did not advance revision'
+        assert json.loads(actual[1]) == json.loads(expected[1]), \
+            'Lifecycle test did not restore original content'
+        assert json.loads(actual[1]) == json.loads(
+            lifecycle.read_text()
+        ), 'Final workspace differs from browser expectation'
+    else:
+        assert list(actual) == expected, \
+            'Synthetic workspace unexpectedly changed'
 
 print('PASS: Synthetic workspace preserved')
 PY
@@ -117,5 +128,6 @@ PY
 run_suite studio_functional_test.js
 run_suite studio_responsive_test.js
 run_suite assistant_composer_test.js
+run_suite equipment_lifecycle_test.js
 
 echo "PASS: Optional Studio and Assistant browser acceptance suites"
