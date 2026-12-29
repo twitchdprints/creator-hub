@@ -42,7 +42,8 @@ Use main for accepted baselines and develop for sandbox work. Do not deploy unte
 
 Status: Implemented and Sandbox-accepted in v0.3.2-rc.12.
 Physical TV and tablet visual acceptance completed December 27,
-2026. Production deployment pending explicit approval.
+2026. RC.12 was subsequently deployed to production and
+superseded by RC.13 on December 28, 2026.
 Automated regression and isolated browser acceptance passed.
 
 Remaining acceptance:
@@ -61,9 +62,9 @@ Deferred beyond RC.12:
 
 ## UI-008 / UI-008B — Creator's Assistant
 
-Status: Implemented in v0.3.2-rc.13.
-Automated regression and isolated browser acceptance
-completed December 28, 2026.
+Status: Production deployed and accepted in v0.3.2-rc.13.
+Automated regression, isolated browser acceptance and
+production acceptance completed December 28, 2026.
 
 Completed:
 - Persistent follow-up conversation composer.
@@ -76,8 +77,12 @@ Completed:
 - Responsive desktop, tablet and mobile layouts.
 - Existing consent and project isolation protections.
 
-Remaining acceptance:
-- Explicit production deployment approval.
+Production acceptance:
+- Explicit production deployment approval received.
+- PR #23 merged and RC.13 deployed December 28, 2026.
+- All seven production acceptance criteria passed.
+- Existing workspace content and integrity preserved.
+- Equipment Clear Filter verification passed.
 
 Completed physical acceptance on December 28, 2026:
 - Desktop visual inspection.
@@ -90,3 +95,87 @@ Deferred beyond RC.13:
 - Broader pre-Alpha onboarding and interface refinement.
 - Additional printer integrations.
 - Advanced composer attachments and voice capture.
+
+
+## EQ-001 — Equipment Archiving & Restoration
+
+Status: Approved December 28, 2026.
+Priority: Pre-Alpha requirement.
+Target: Proposed v0.3.2-rc.14.
+
+### Guiding principle
+
+Retiring equipment must never erase creative history.
+
+### Requirements
+
+- Archive equipment without deleting the original record.
+- Preserve original equipment IDs and all existing metadata.
+- Preserve purchase dates, purchase costs and favorites.
+- Preserve historical project associations and saved plans.
+- Exclude archived equipment from default active inventory.
+- Exclude archived equipment from new production selections.
+- Provide Active, Archived and All inventory views.
+- Allow restoration using the original equipment ID.
+- Distinguish active inventory investment from lifetime investment.
+- Include archived equipment in lifetime investment totals.
+- Exclude archived equipment from active investment totals.
+- Treat existing records without archive metadata as active.
+- Keep permanent deletion secondary to archiving.
+- Require explicit deletion confirmation and dependency protection.
+- Prevent archive, restore or delete mutations in Studio Display mode.
+- Reuse established project archival patterns where appropriate.
+- Preserve manual workflows and creator data ownership.
+
+### Acceptance criteria
+
+- Archive and restore preserve complete equipment records.
+- Historical project references remain valid.
+- Archived equipment is unavailable for new selections.
+- Previously assigned archived equipment remains identifiable.
+- Active, Archived and All filters behave correctly.
+- Favorites, sorting and Clear Filter remain functional.
+- Active and lifetime investment calculations remain accurate.
+- Archive state persists across reloads and restarts.
+- Read-only Studio Display protections remain effective.
+- Legacy equipment records remain compatible.
+- Desktop and mobile acceptance passes.
+- Full regression and isolated browser acceptance passes.
+- Production deployment preserves existing workspace data.
+
+### Deferred scope
+
+- Equipment depreciation.
+- Resale price and sale transaction tracking.
+- Maintenance history.
+- Equipment loan tracking.
+
+
+## Proposed RC.14 — Project and equipment workflow refinement
+
+Status: Planned; implementation not started.
+
+Primary deliverables:
+
+- Projects: Sort by Last Modified.
+  - Newest modified projects appear first.
+  - Preserve manual ordering and existing sort options.
+  - Verify actual modification metadata, including relevant
+    shot and checklist changes.
+- EQ-001: Equipment Archiving & Restoration.
+
+Release constraints:
+
+- RC.13 remains the accepted production baseline.
+- No unrelated feature expansion.
+- Development and Sandbox validation before deployment.
+- Explicit production deployment approval required.
+- Additional printer integrations remain deferred.
+- Broader onboarding and accessibility validation remain
+  required before Private Alpha.
+
+### Deferred pre-Alpha interface observations
+
+- Review Assistant heading visibility under top navigation.
+- Improve NAS backup timestamp readability.
+- Review saved creator report spacing and mobile action spacing.

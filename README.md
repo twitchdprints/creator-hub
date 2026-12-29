@@ -21,7 +21,7 @@ authentication.
 Development regression, isolated browser acceptance,
 Sandbox acceptance and physical device visual acceptance
 have passed. Production deployment requires explicit
-approval. Production remains on v0.3.2-rc.11.3.
+approval. Production is running v0.3.2-rc.13, deployed and accepted December 28, 2026.
 
 Optional Studio browser regression tests are documented
 in [tests/browser/README.md](tests/browser/README.md).
