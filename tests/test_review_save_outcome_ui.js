@@ -3,6 +3,13 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 
 const source = fs.readFileSync('static/app.js', 'utf8');
+const metadataStart = source.indexOf(
+    'function applySavedProjectMetadata('
+);
+const metadataEnd = source.indexOf(
+    'async function update(mutator,', metadataStart
+);
+assert(metadataStart >= 0 && metadataEnd > metadataStart);
 const start = source.indexOf('function reviewSaveCanonical(');
 const end = source.indexOf('// UI-003:', start);
 
@@ -10,6 +17,10 @@ assert(start >= 0 && end > start);
 
 const context = vm.createContext({});
 
+vm.runInContext(
+    source.slice(metadataStart, metadataEnd),
+    context
+);
 vm.runInContext(source.slice(start, end), context);
 
 const attempt = {

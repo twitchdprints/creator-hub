@@ -424,7 +424,8 @@ with tempfile.TemporaryDirectory() as td:
 
                 recovery = {
                     'version': empty['version'],
-                    'state': copy.deepcopy(snapshot['state'])
+                    'state': copy.deepcopy(snapshot['state']),
+                    'backupRestore': True
                 }
 
                 assert req('/api/state', recovery, 'PUT')[0] == 200
@@ -463,7 +464,46 @@ with tempfile.TemporaryDirectory() as td:
             assert req('/api/state', restore, 'PUT')[0] == 200
 
             _, restored = req('/api/state')
-            assert restored['state'] == published['state']
+            # Individual project restoration advances modification
+            # metadata while preserving all creative content and history.
+            expected = copy.deepcopy(published['state'])
+
+            restored_project = next(
+                p for p in restored['state']['projects']
+                if p['id'] == 'p'
+            )
+
+            archived_project = next(
+                p for p in archived['state']['projects']
+                if p['id'] == 'p'
+            )
+
+            restored_stamp = server.project_modified_datetime(
+                restored_project.get('modifiedAt')
+            )
+
+            archived_stamp = server.project_modified_datetime(
+                archived_project.get('modifiedAt')
+            )
+
+            assert restored_stamp is not None
+            assert archived_stamp is not None
+            assert restored_stamp > archived_stamp
+
+            expected_project = next(
+                p for p in expected['projects']
+                if p['id'] == 'p'
+            )
+
+            expected_project['modifiedAt'] = (
+                restored_project['modifiedAt']
+            )
+
+            # Only the restored project's modification timestamp
+            # may differ from its original published workspace.
+            assert restored['state'] == expected
+
+            print('PASS restoration timestamp advancement and exact content preservation')
 
             print('PASS archive lifecycle, explicit intent, associated history, Assistant protection and restoration')
 

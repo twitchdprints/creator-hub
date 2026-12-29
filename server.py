@@ -6,7 +6,7 @@ import getpass, secrets, time, threading
 from http.cookies import SimpleCookie
 from modules import FIELDS, extend, valid_extra, set_password, password_exists, verify_password, read_config, BackupWorker, youtube_snapshot
 import json
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
 import re
 from hub21 import YoutubeWorker
 from nas_backup import NasBackupMonitor
@@ -23,6 +23,74 @@ from urllib.parse import urlsplit
 ROOT = Path(__file__).resolve().parent
 MAX_BODY = 20 * 1024 * 1024
 EMPTY = {"projects": [], "equipment": [], "events": []}
+
+
+# RC.14: authoritative project modification metadata.
+def project_modified_datetime(value):
+    """Return a valid UTC timestamp or None for legacy records."""
+    if not isinstance(value, str):
+        return None
+
+    if not re.fullmatch(
+        r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z",
+        value
+    ):
+        return None
+
+    try:
+        return datetime.fromisoformat(
+            value.replace('Z', '+00:00')
+        )
+    except ValueError:
+        return None
+
+
+def apply_project_modified_metadata(previous, proposed, now=None):
+    """Stamp changed projects without altering legacy history."""
+    stamp = now if now is not None else datetime.now(timezone.utc)
+
+    if stamp.tzinfo is None:
+        raise ValueError('Modification time must be timezone-aware.')
+
+    stamp = stamp.astimezone(timezone.utc)
+
+    before = {
+        p['id']: p for p in previous.get('projects', [])
+    }
+
+    def content(project):
+        return {
+            k: v for k, v in project.items()
+            if k != 'modifiedAt'
+        }
+
+    for project in proposed.get('projects', []):
+        old = before.get(project['id'])
+
+        # Incoming metadata is not authoritative.
+        project.pop('modifiedAt', None)
+
+        old_stamp = project_modified_datetime(
+            old.get('modifiedAt')
+        ) if old is not None else None
+
+        if old is not None and content(old) == content(project):
+            if old_stamp is not None:
+                project['modifiedAt'] = old['modifiedAt']
+            continue
+
+        # Ensure a genuine edit advances its previous timestamp,
+        # even if the host clock has not advanced.
+        effective = stamp
+
+        if old_stamp is not None and effective <= old_stamp:
+            effective = old_stamp + timedelta(microseconds=1)
+
+        project['modifiedAt'] = effective.isoformat(
+            timespec='microseconds'
+        ).replace('+00:00', 'Z')
+
+    return proposed
 
 
 def valid_project_archive(project):
@@ -507,6 +575,31 @@ class Handler(SimpleHTTPRequestHandler):
                 })
 
             previous = extend(json.loads(current_data))
+
+            backup_restore = body.get('backupRestore', False)
+
+            if type(backup_restore) is not bool:
+                return self.json_response(400, {
+                    'error': 'Invalid backup restoration intent.'
+                })
+
+            if backup_restore:
+                if body.get('archiveAction') is not None or body.get('chatAssociation') is not None:
+                    return self.json_response(400, {
+                        'error': 'Backup restoration must be a separate operation.'
+                    })
+
+                for project in body['state']['projects']:
+                    if (
+                        'modifiedAt' in project
+                        and project_modified_datetime(
+                            project['modifiedAt']
+                        ) is None
+                    ):
+                        return self.json_response(400, {
+                            'error': 'Invalid project modification timestamp in backup.'
+                        })
+
             archive_error = archive_transition_error(
                 previous,
                 body['state']
@@ -528,10 +621,35 @@ class Handler(SimpleHTTPRequestHandler):
                     409, {'error':association_error}
                 )
 
-            cur = db.execute('UPDATE workspace SET version=version+1,data=? WHERE id=1 AND version=?', (json.dumps(extend(body['state']),ensure_ascii=False),body['version']))
+            # Generate modification metadata only after all
+            # workspace permission and transition checks pass.
+            if backup_restore:
+                # Preserve historical timestamps exactly.
+                # Legacy backups retain unknown modification dates.
+                saved_state = extend(body['state'])
+            else:
+                saved_state = apply_project_modified_metadata(
+                    previous,
+                    extend(body['state'])
+                )
+
+            cur = db.execute(
+                'UPDATE workspace SET version=version+1,'
+                'data=? WHERE id=1 AND version=?',
+                (
+                    json.dumps(saved_state, ensure_ascii=False),
+                    body['version']
+                )
+            )
             if cur.rowcount != 1:
                 return self.json_response(409, {'error':'Another device changed the workspace. Refresh and try again.'})
-        return self.json_response(200, {'version':body['version']+1})
+        return self.json_response(200, {
+            'version': body['version'] + 1,
+            'projectModifiedAt': {
+                project['id']: project.get('modifiedAt')
+                for project in saved_state['projects']
+            }
+        })
 
 
 def main():

@@ -76,3 +76,7 @@ PYTHONPATH=. python3 tests/test_studio_permissions.py
 node tests/test_studio_access_ui.js
 
 node tests/test_studio_session_events.js
+
+# RC.14 — Project modification tracking and sorting
+PYTHONPATH=. python3 tests/test_project_modified.py
+node tests/test_project_sort_ui.js

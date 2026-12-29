@@ -255,11 +255,44 @@ async function load(show=false) {
     }
 }
 
-async function update(mutator,message='Saved.',archiveAction=null,chatAssociation=null,reviewComplete=null) {if(!studioAccess.canWrite()){toast('Management access required.',true);return false;}if(!loaded||saving||reviewSavePending){toast('Please wait for the current save or reconnect.',true);return false;}let next=copy(state);mutator(next);
+// RC.14: synchronize server-owned project metadata.
+function applySavedProjectMetadata(workspace, metadata){
+    if(!metadata || typeof metadata !== 'object')
+        return workspace;
+
+    for(const project of workspace.projects || []){
+        if(!Object.prototype.hasOwnProperty.call(
+            metadata, project.id
+        )) continue;
+
+        const stamp = metadata[project.id];
+
+        if(typeof stamp === 'string'){
+            project.modifiedAt = stamp;
+        }else if(stamp === null){
+            delete project.modifiedAt;
+        }
+    }
+
+    return workspace;
+}
+
+// Compare creative content independently of server-owned
+// modification timestamps during uncertain save recovery.
+function reviewSaveComparable(workspace){
+    const comparable = JSON.parse(JSON.stringify(workspace));
+
+    for(const project of comparable.projects || [])
+        delete project.modifiedAt;
+
+    return comparable;
+}
+
+async function update(mutator,message='Saved.',archiveAction=null,chatAssociation=null,reviewComplete=null,backupRestore=false) {if(!studioAccess.canWrite()){toast('Management access required.',true);return false;}if(!loaded||saving||reviewSavePending){toast('Please wait for the current save or reconnect.',true);return false;}let next=copy(state);mutator(next);
 if(reviewComplete)return reviewSaveStart(
     next,message,chatAssociation,reviewComplete
 );
-saving=true;overviewRefresh.invalidate();statusText('Saving…');try{const r=await fetch('/api/state',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({version,state:next,...(archiveAction?{archiveAction}:{}),...(chatAssociation?{chatAssociation}:{})})});const x=await r.json();if(r.status===401){loginView();return false;}if(!r.ok)throw Error(x.error||'Save failed.');state=next;version=x.version;statusText('● Saved locally','ok');render();toast(message);return true;}catch(e){statusText('Not saved','error');toast(e.message,true);render();return false;}finally{saving=false;overviewRefresh.schedule();}}
+saving=true;overviewRefresh.invalidate();statusText('Saving…');try{const r=await fetch('/api/state',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({version,state:next,...(archiveAction?{archiveAction}:{}),...(chatAssociation?{chatAssociation}:{}),...(backupRestore?{backupRestore:true}:{})})});const x=await r.json();if(r.status===401){loginView();return false;}if(!r.ok)throw Error(x.error||'Save failed.');state=applySavedProjectMetadata(next,x.projectModifiedAt);version=x.version;statusText('● Saved locally','ok');render();toast(message);return true;}catch(e){statusText('Not saved','error');toast(e.message,true);render();return false;}finally{saving=false;overviewRefresh.schedule();}}
 
 // WF-001E: verify uncertain review saves without writing again.
 function reviewSaveCanonical(value){
@@ -286,8 +319,8 @@ function reviewSaveOutcome(attempt,current){
         return 'unconfirmed';
     }
 
-    if(reviewSaveCanonical(current.state)===
-        reviewSaveCanonical(attempt.state)){
+    if(reviewSaveCanonical(reviewSaveComparable(current.state))===
+        reviewSaveCanonical(reviewSaveComparable(attempt.state))){
         return 'confirmed';
     }
 
@@ -351,7 +384,10 @@ async function reviewSaveTransmit(body,replay=false){
                 outcome:'confirmed',
                 current:{
                     version:result.version,
-                    state:attempt.state
+                    state:applySavedProjectMetadata(
+                        attempt.state,
+                        result.projectModifiedAt
+                    )
                 }
             };
         }
@@ -1190,8 +1226,81 @@ async function projectArchive(id,action){
     return ok;
 }
 
-function projectCards(){const p=state.projects.filter(x=>projectMatchesFilter(x,filter)&&`${x.title} ${x.description} ${x.type}`.toLowerCase().includes(search.toLowerCase()));return p.length?`<div class="card-grid">${p.map(x=>`<article class="project-card"><div class="card-top"><span class="muted small-text">${esc(x.type)}</span>${status(x.status)}${projectIsArchived(x)?status('Archived'):''}</div><h2>${esc(x.title)}</h2><p class="card-description">${esc(x.description||'No description added.')}</p><div class="muted small-text">Publish: ${esc(pretty(x.date))}</div>${projectIsArchived(x)?`<p class="muted small-text">Archived: ${esc(projectArchiveDate(x))} · Read-only</p>`:''}${progress(x)}<div class="card-bottom project-card-actions">${projectCardActions(x)}</div></article>`).join('')}</div>`:empty('projects','No matching projects',state.projects.length?'Try changing your search or filter.':'Add your first video to start planning.',btn('+ New project','new-project','ghost small'));}
-function projects(){return head('PRODUCTION','Video projects','Manage ideas, shot lists, deadlines and production status.',btn('+ New project','new-project'))+`<div class="toolbar"><input class="search" id="project-search" aria-label="Search projects" placeholder="Search projects…" value="${esc(search)}"><select id="project-filter" aria-label="Filter project status">${options(['All','In production',...statuses,'Archived','All (including archived)','Published (including archived)'],filter)}</select></div><div id="project-results">${projectCards()}</div>`;}
+// RC.14: local project sorting preference.
+const projectSortPreference = (() => {
+    const key = 'unbound.projectSort';
+    const allowed = ['default', 'modified'];
+    let value = 'default';
+
+    try {
+        const stored = localStorage.getItem(key);
+        if (allowed.includes(stored)) value = stored;
+    } catch {}
+
+    return {
+        get: () => value,
+        set(next) {
+            if (!allowed.includes(next)) return;
+            value = next;
+
+            try {
+                localStorage.setItem(key, value);
+            } catch {}
+        }
+    };
+})();
+
+function projectModifiedSortKey(project) {
+    const stamp = project.modifiedAt;
+
+    if (
+        typeof stamp !== 'string' ||
+        !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$/.test(stamp)
+    ) return null;
+
+    if (!Number.isFinite(Date.parse(stamp))) return null;
+
+    // Normalize fractional precision without losing microseconds.
+    const parts = stamp.slice(0, -1).split('.');
+
+    return parts[0] + '.' +
+        (parts[1] || '').padEnd(6, '0') + 'Z';
+}
+
+function sortProjectRecords(records, mode) {
+    const result = [...records];
+
+    if (mode !== 'modified') return result;
+
+    return result.sort((a, b) => {
+        const first = projectModifiedSortKey(a);
+        const second = projectModifiedSortKey(b);
+
+        if (first === second) return 0;
+        if (first === null) return 1;
+        if (second === null) return -1;
+
+        return first > second ? -1 : 1;
+    });
+}
+
+function projectSortControl(id) {
+    const mode = projectSortPreference.get();
+
+    return `<select id="${id}" aria-label="Sort projects">
+        <option value="default"
+            ${mode === 'default' ? 'selected' : ''}>
+            Default order
+        </option>
+        <option value="modified"
+            ${mode === 'modified' ? 'selected' : ''}>
+            Last modified
+        </option>
+    </select>`;
+}
+
+function projectCards(){const p=sortProjectRecords(state.projects.filter(x=>projectMatchesFilter(x,filter)&&`${x.title} ${x.description} ${x.type}`.toLowerCase().includes(search.toLowerCase())),projectSortPreference.get());return p.length?`<div class="card-grid">${p.map(x=>`<article class="project-card"><div class="card-top"><span class="muted small-text">${esc(x.type)}</span>${status(x.status)}${projectIsArchived(x)?status('Archived'):''}</div><h2>${esc(x.title)}</h2><p class="card-description">${esc(x.description||'No description added.')}</p><div class="muted small-text">Publish: ${esc(pretty(x.date))}</div>${projectIsArchived(x)?`<p class="muted small-text">Archived: ${esc(projectArchiveDate(x))} · Read-only</p>`:''}${progress(x)}<div class="card-bottom project-card-actions">${projectCardActions(x)}</div></article>`).join('')}</div>`:empty('projects','No matching projects',state.projects.length?'Try changing your search or filter.':'Add your first video to start planning.',btn('+ New project','new-project','ghost small'));}
+function projects(){return head('PRODUCTION','Video projects','Manage ideas, shot lists, deadlines and production status.',btn('+ New project','new-project'))+`<div class="toolbar"><input class="search" id="project-search" aria-label="Search projects" placeholder="Search projects…" value="${esc(search)}"><select id="project-filter" aria-label="Filter project status">${options(['All','In production',...statuses,'Archived','All (including archived)','Published (including archived)'],filter)}</select>${projectSortControl("project-sort")}</div><div id="project-results">${projectCards()}</div>`;}
 function tasks(p,k,label,placeholder){return `<section class="panel ${k==='shots'&&ai34Expanded?'ai34-expanded':''}"><div class="panel-head"><h2>${label}</h2><span class="muted small-text">${p[k].filter(t=>t.done).length}/${p[k].length} done</span></div>${k==='shots'&&p.shots.length?ai34ShotTools(p):''}${p[k].length?`<div class="card-bottom" style="margin:0 0 10px"><button type="button" class="btn ghost small" data-action="project-bulk-tasks" data-id="${esc(p.id)}" data-kind="${k}">Bulk select / manage</button></div>`:''}${p[k].length?p[k].map((t,i)=>`<div class="task ${t.done?'done':''}"><input type="checkbox" id="task-${esc(t.id)}" data-task="${esc(t.id)}" data-kind="${k}" data-project="${esc(p.id)}" ${t.done?'checked':''}><label for="task-${esc(t.id)}">${esc(t.text)}${k==='shots'?ai33ShotDetails(t):''}</label>${k==='shots'&&ai34Expanded?ai34MoveButtons(p,t,i):''}<button class="icon-btn" data-action="edit-task" data-id="${esc(p.id)}" data-kind="${k}" data-task="${esc(t.id)}" aria-label="Edit task">✎</button><button class="icon-btn" data-action="delete-task" data-id="${esc(p.id)}" data-kind="${k}" data-task="${esc(t.id)}" aria-label="Delete task">✕</button></div>`).join(''):'<p class="muted small-text">Nothing added yet.</p>'}<form class="task-form" data-project="${esc(p.id)}" data-kind="${k}"><input name="task" required maxlength="500" aria-label="${label} item" placeholder="${placeholder}"><button class="btn primary" type="submit">+ Add</button></form>${k==='checklist'&&!p[k].length?`<div class="detail-meta">${btn('Add starter checklist','starter-checklist','ghost small',p.id)}</div>`:''}</section>`;}
 
 function archivedTasks(p,key,label){
@@ -1785,6 +1894,7 @@ function studioProjectList() {
                     'Published (including archived)'
                 ], filter)}
             </select>
+            ${projectSortControl('studio-project-sort')}
         </div>
 
         <div id="studio-project-results"></div>`;
@@ -1873,6 +1983,11 @@ function studioRenderProjects(r) {
 
         $('#studio-project-filter').onchange = event => {
             filter = event.target.value;
+            studioProjectResults();
+        };
+
+        $('#studio-project-sort').onchange = event => {
+            projectSortPreference.set(event.target.value);
             studioProjectResults();
         };
 
@@ -2514,9 +2629,12 @@ if(confirm('Delete this calendar event?')){
     if(ok&&inside&&dialog.open&&b.isConnected)dialog.close();
 }
 break;case 'prev-month':month=new Date(month.getFullYear(),month.getMonth()-1,1);render();break;case 'next-month':month=new Date(month.getFullYear(),month.getMonth()+1,1);render();break;case 'today-month':month=new Date();render();break;case 'project-bulk-tasks':projectBulkTasks(id,kind);break;case 'edit-task':taskEdit(id,kind,task);break;case 'delete-task':await update(s=>{const p=s.projects.find(x=>x.id===id);p[kind]=p[kind].filter(t=>t.id!==task);},'Task removed.');break;case 'starter-checklist':await update(s=>s.projects.find(x=>x.id===id).checklist.push(...starter.map(text=>({id:uid(),text,done:false}))),'Starter checklist added.');break;case 'export':download();break;case 'import':$('#import-file').click();break;case 'sample':if(confirm('Add sample projects and equipment?'))await addSamples();break;}});
-document.addEventListener('change',async e=>{const t=e.target;if(t.id==='project-filter'){filter=t.value;$('#project-results').innerHTML=projectCards();}else if(t.id==='equipment-filter'){equipFilter=t.value;$('#equipment-results').innerHTML=equipmentCards();}else if(t.id==='detail-status'){if(!await update(s=>s.projects.find(x=>x.id===t.dataset.id).status=t.value,'Status updated.'))render();}else if(t.matches('[data-task][type=checkbox]')){if(!await update(s=>s.projects.find(x=>x.id===t.dataset.project)[t.dataset.kind].find(x=>x.id===t.dataset.task).done=t.checked,'Checklist updated.'))render();}});
+document.addEventListener('change',async e=>{const t=e.target;if(t.id==='project-sort'){
+        projectSortPreference.set(t.value);
+        $('#project-results').innerHTML=projectCards();
+    }else if(t.id==='project-filter'){filter=t.value;$('#project-results').innerHTML=projectCards();}else if(t.id==='equipment-filter'){equipFilter=t.value;$('#equipment-results').innerHTML=equipmentCards();}else if(t.id==='detail-status'){if(!await update(s=>s.projects.find(x=>x.id===t.dataset.id).status=t.value,'Status updated.'))render();}else if(t.matches('[data-task][type=checkbox]')){if(!await update(s=>s.projects.find(x=>x.id===t.dataset.project)[t.dataset.kind].find(x=>x.id===t.dataset.task).done=t.checked,'Checklist updated.'))render();}});
 document.addEventListener('input',e=>{if(e.target.id==='project-search'){search=e.target.value;$('#project-results').innerHTML=projectCards();}else if(e.target.id==='equipment-search'){equipSearch=e.target.value;$('#equipment-results').innerHTML=equipmentCards();}});
-$('#import-file').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{if(f.size>20*1024*1024)throw Error('Backup exceeds 20 MB.');const x=JSON.parse(await f.text());if(x.format!=='twitchdprints-creator-hub'||![1,2,3].includes(x.version)||!x.state)throw Error('Not a supported Unbound / Creator Hub backup.');if(confirm('Restore the records in this backup? Export your existing records first if needed.'))await update(s=>{s.projects=x.state.projects;s.equipment=x.state.equipment;s.events=x.state.events;if(x.version>=2)for(const k of extraKeys)if(Array.isArray(x.state[k]))s[k]=x.state[k];if(x.version===3)for(const k of extraKeys)if(!Array.isArray(x.state[k]))s[k]=[];},'Backup restored.');}catch(err){toast(err.message,true);}});
+$('#import-file').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{if(f.size>20*1024*1024)throw Error('Backup exceeds 20 MB.');const x=JSON.parse(await f.text());if(x.format!=='twitchdprints-creator-hub'||![1,2,3].includes(x.version)||!x.state)throw Error('Not a supported Unbound / Creator Hub backup.');if(confirm('Restore the records in this backup? Export your existing records first if needed.'))await update(s=>{s.projects=x.state.projects;s.equipment=x.state.equipment;s.events=x.state.events;if(x.version>=2)for(const k of extraKeys)if(Array.isArray(x.state[k]))s[k]=x.state[k];if(x.version===3)for(const k of extraKeys)if(!Array.isArray(x.state[k]))s[k]=[];},'Backup restored.',null,null,null,true);}catch(err){toast(err.message,true);}});
 window.addEventListener('hashchange',()=>{
     if(studioAccess.isDisplay())
         studioSetNavigation(false);

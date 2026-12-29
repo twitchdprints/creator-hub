@@ -93,6 +93,15 @@ function fixture(){
         }
     });
 
+    // RC.14: load server-owned modification metadata helpers.
+    vm.runInContext(
+        section(
+            'function applySavedProjectMetadata(',
+            'async function update(mutator,'
+        ),
+        c
+    );
+
     vm.runInContext(
         section(
             'function reviewSaveCanonical(',
