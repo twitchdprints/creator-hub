@@ -4,9 +4,10 @@ Private development baseline, V3.1.5. A local-first creator production workspace
 
 ## Current release candidate
 
-Unbound v0.3.2-rc.12 is a private development release
-candidate implementing Interactive Studio Display Mode
-(UI-004C).
+Unbound v0.3.2-rc.13 is a private development release
+candidate introducing the persistent Creator's Assistant
+composer (UI-008/UI-008B) and retaining Interactive Studio
+Display Mode (UI-004C).
 
 Management mode provides the existing editing workflow.
 Studio TV and Studio Tablet provide interactive,
@@ -25,7 +26,7 @@ approval. Production remains on v0.3.2-rc.11.3.
 Optional Studio browser regression tests are documented
 in [tests/browser/README.md](tests/browser/README.md).
 
-See [RC.12 release notes](docs/releases/v0.3.2-rc.12.md).
+See [RC.13 release notes](docs/releases/v0.3.2-rc.13.md).
 
 ## Start a fresh sandbox
 

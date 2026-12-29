@@ -57,3 +57,36 @@ Deferred beyond RC.12:
 - Project last-modified sorting.
 - Broader pre-Alpha onboarding and interface refinement.
 - Additional printer integrations.
+
+
+## UI-008 / UI-008B — Creator's Assistant
+
+Status: Implemented in v0.3.2-rc.13.
+Automated regression and isolated browser acceptance
+completed December 28, 2026.
+
+Completed:
+- Persistent follow-up conversation composer.
+- Conversation continuity and ordering.
+- Automatic scrolling and reading-position preservation.
+- Character counter and pending request state.
+- Duplicate submission prevention and draft recovery.
+- Collapsible usage, history and configuration panels.
+- Compact action buttons and consistent panel spacing.
+- Responsive desktop, tablet and mobile layouts.
+- Existing consent and project isolation protections.
+
+Remaining acceptance:
+- Explicit production deployment approval.
+
+Completed physical acceptance on December 28, 2026:
+- Desktop visual inspection.
+- Physical mobile-device visual and functional acceptance.
+- Rename control visual inspection.
+- Final post-promotion regression suite passed.
+
+Deferred beyond RC.13:
+- Project last-modified sorting.
+- Broader pre-Alpha onboarding and interface refinement.
+- Additional printer integrations.
+- Advanced composer attachments and voice capture.
