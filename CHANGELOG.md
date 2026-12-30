@@ -29,6 +29,7 @@
 - Application and printable production worksheet footers updated.
 - Application release identifier updated to v0.3.2-rc.14.
 - Existing accessibility philosophy retained.
+- Centered printable worksheet footer.
 
 ### Validation
 
@@ -44,7 +45,10 @@
 
 ### Release status
 
-- Final release regression and branding acceptance pending.
+- Post-branding development and browser regression passed.
+- Branding acceptance: 6/6.
+- Centered worksheet footer acceptance: 4/4.
+- Final CSS regression and release integration pending.
 - Production remains on accepted RC.13.
 - RC.14 production deployment requires explicit approval.
 

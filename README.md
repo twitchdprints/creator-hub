@@ -22,8 +22,10 @@ Project sorting and equipment lifecycle features have
 passed automated regression, isolated browser testing,
 and physical Sandbox acceptance.
 
-Final release regression and branding acceptance remain
-pending. Production continues to run v0.3.2-rc.13,
+Development and browser regression passed after branding
+implementation. Branding and centered worksheet footer
+acceptance are complete. Final CSS regression and release
+integration remain pending. Production continues to run v0.3.2-rc.13,
 deployed and accepted December 28, 2026.
 RC.14 production deployment requires explicit approval.
 

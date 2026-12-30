@@ -167,7 +167,8 @@ Status: Implementation complete; final release validation pending.
 
 - Phase 1: Project Last Modified sorting accepted in Sandbox.
 - Phase 2: Equipment lifecycle accepted in Sandbox.
-- Phase 3: Branding implemented; final visual acceptance pending.
+- Phase 3: Branding accepted in Sandbox (6/6).
+- Centered worksheet footer accepted in browser and print (4/4).
 - Independent Lenovo Debian WSL2 browser QA operational.
 - Production remains on RC.13.
 
