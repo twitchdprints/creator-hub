@@ -1,5 +1,55 @@
 # Changelog
 
+## v0.3.2-rc.14 - Development candidate
+
+### Project workflow
+
+- Last Modified sorting, newest modified projects first.
+- Existing default and manual project ordering preserved.
+- Server-managed project modification metadata.
+- Shot and checklist changes update modification timestamps.
+- Legacy projects without timestamps remain compatible.
+- Backup restoration preserves historical timestamp metadata.
+
+### Equipment lifecycle (EQ-001)
+
+- Archive and restore equipment without losing its identity.
+- Active, Archived and All inventory filters.
+- Complete equipment metadata preserved during retirement.
+- Archived equipment excluded from available AI gear context.
+- Separate active and lifetime investment totals.
+- Explicit, protected permanent deletion of archived records.
+- Historical reference checks before permanent deletion.
+- Category protections for archived equipment.
+- Server-enforced read-only Studio Display permissions.
+
+### Branding
+
+- New tagline: Create without boundaries.
+- Application and printable production worksheet footers updated.
+- Application release identifier updated to v0.3.2-rc.14.
+- Existing accessibility philosophy retained.
+
+### Validation
+
+- Project sorting passed physical Sandbox acceptance.
+- Equipment lifecycle passed all ten physical acceptance criteria.
+- Full automated regression passed before final branding updates.
+- All four isolated Chromium suites passed on Lenovo Debian WSL2.
+- Zero reported browser runtime exceptions.
+- Synthetic workspace preservation verified.
+- Sandbox equipment baseline restored exactly after acceptance.
+- SQLite integrity verified; workspace revision advanced 138 to 145
+  with no remaining changes to workspace content.
+
+### Release status
+
+- Final release regression and branding acceptance pending.
+- Production remains on accepted RC.13.
+- RC.14 production deployment requires explicit approval.
+
+See [RC.14 release notes](docs/releases/v0.3.2-rc.14.md).
+
 ## v0.3.2-rc.13 - December 28, 2026
 
 ### Creator's Assistant (UI-008 / UI-008B)

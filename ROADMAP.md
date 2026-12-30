@@ -2,6 +2,13 @@
 
 ## Current development direction
 
+- v0.3.2-rc.14: project Last Modified sorting, equipment
+  lifecycle management and updated branding.
+  Project and equipment Sandbox acceptance complete;
+  final release validation and production approval pending.
+- v0.3.2-rc.13: accepted production baseline, including
+  the persistent Creator's Assistant composer.
+
 - v0.3.2-rc.4: navigation polish, Overview card
   regression protection and automatic dashboard refresh.
   Sandbox acceptance complete; production QA pending.
@@ -99,9 +106,12 @@ Deferred beyond RC.13:
 
 ## EQ-001 — Equipment Archiving & Restoration
 
-Status: Approved December 28, 2026.
+Status: Implemented and Sandbox-accepted December 29, 2026.
 Priority: Pre-Alpha requirement.
-Target: Proposed v0.3.2-rc.14.
+Target: v0.3.2-rc.14.
+Automated regression and all four isolated browser suites passed.
+Physical equipment acceptance: 10/10.
+Production acceptance remains pending.
 
 ### Guiding principle
 
@@ -151,9 +161,15 @@ Retiring equipment must never erase creative history.
 - Equipment loan tracking.
 
 
-## Proposed RC.14 — Project and equipment workflow refinement
+## RC.14 — Project and equipment workflow refinement
 
-Status: Planned; implementation not started.
+Status: Implementation complete; final release validation pending.
+
+- Phase 1: Project Last Modified sorting accepted in Sandbox.
+- Phase 2: Equipment lifecycle accepted in Sandbox.
+- Phase 3: Branding implemented; final visual acceptance pending.
+- Independent Lenovo Debian WSL2 browser QA operational.
+- Production remains on RC.13.
 
 Primary deliverables:
 
@@ -163,6 +179,8 @@ Primary deliverables:
   - Verify actual modification metadata, including relevant
     shot and checklist changes.
 - EQ-001: Equipment Archiving & Restoration.
+- Branding: Create without boundaries.
+- Preserve the accessibility and creator autonomy philosophy.
 
 Release constraints:
 

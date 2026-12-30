@@ -4,10 +4,10 @@ Private development baseline, V3.1.5. A local-first creator production workspace
 
 ## Current release candidate
 
-Unbound v0.3.2-rc.13 is a private development release
-candidate introducing the persistent Creator's Assistant
-composer (UI-008/UI-008B) and retaining Interactive Studio
-Display Mode (UI-004C).
+Unbound v0.3.2-rc.14 is a private development release
+candidate introducing project Last Modified sorting,
+equipment archiving and restoration (EQ-001), and the
+new UNBOUND tagline: Create without boundaries.
 
 Management mode provides the existing editing workflow.
 Studio TV and Studio Tablet provide interactive,
@@ -18,15 +18,21 @@ Display permissions are not a separate confidentiality
 boundary. Tabs within one browser profile share
 authentication.
 
-Development regression, isolated browser acceptance,
-Sandbox acceptance and physical device visual acceptance
-have passed. Production deployment requires explicit
-approval. Production is running v0.3.2-rc.13, deployed and accepted December 28, 2026.
+Project sorting and equipment lifecycle features have
+passed automated regression, isolated browser testing,
+and physical Sandbox acceptance.
 
-Optional Studio browser regression tests are documented
-in [tests/browser/README.md](tests/browser/README.md).
+Final release regression and branding acceptance remain
+pending. Production continues to run v0.3.2-rc.13,
+deployed and accepted December 28, 2026.
+RC.14 production deployment requires explicit approval.
 
-See [RC.13 release notes](docs/releases/v0.3.2-rc.13.md).
+Optional browser QA can run in an independent Debian
+WSL2 environment using synthetic data and the existing
+browser runner. WSL2 is not a runtime requirement.
+
+See [browser QA documentation](tests/browser/README.md).
+See [RC.14 release notes](docs/releases/v0.3.2-rc.14.md).
 
 ## Start a fresh sandbox
 
