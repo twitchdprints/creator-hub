@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.3.2-rc.14 - Development candidate
+## v0.3.2-rc.14 - December 29, 2026
 
 ### Project workflow
 
@@ -51,9 +51,20 @@
 - Final development regression passed after worksheet refinement.
 - Final Lenovo browser regression: 4/4 passed at `508804e`.
 - All eight changed Sandbox runtime files verified.
-- Release integration and production approval pending.
-- Production remains on accepted RC.13.
-- RC.14 production deployment requires explicit approval.
+- PR #25 merged; accepted release source verified at `a08cbc7`.
+- Explicit production deployment approval received.
+- Controlled production deployment completed December 29, 2026.
+- All eight production runtime files verified.
+- All ten production UI acceptance areas passed.
+- Independent Lenovo production rollback copy checksum verified.
+- Workspace revision 344 preserved exactly during cutover.
+- Post-acceptance revision 345; only Projects content changed.
+- Project, equipment, event and conversation counts retained.
+- Final SQLite integrity, HTTP health and power checks passed.
+- Klipper monitoring configuration preserved.
+- RC.14 supersedes RC.13 as the accepted production baseline.
+- Live AI requests, actual PDF printing and reachable printer
+  telemetry were not retested during production acceptance.
 
 See [RC.14 release notes](docs/releases/v0.3.2-rc.14.md).
 

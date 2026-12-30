@@ -2,10 +2,10 @@
 
 Private development baseline, V3.1.5. A local-first creator production workspace with project management, structured shots, filming mode, AI planning, calendar, equipment, and YouTube tracking. Not a public-ready or multi-user service.
 
-## Current release candidate
+## Current accepted release
 
-Unbound v0.3.2-rc.14 is a private development release
-candidate introducing project Last Modified sorting,
+Unbound v0.3.2-rc.14 is the current accepted private
+production release, introducing project Last Modified sorting,
 equipment archiving and restoration (EQ-001), and the
 new UNBOUND tagline: Create without boundaries.
 
@@ -26,9 +26,13 @@ Development and browser regression passed after branding
 implementation. Branding and centered worksheet footer
 acceptance are complete. Final development and browser
 regression passed at application checkpoint `508804e`.
-Release integration remains pending. Production continues to run v0.3.2-rc.13,
-deployed and accepted December 28, 2026.
-RC.14 production deployment requires explicit approval.
+RC.14 was integrated through PR #25 and deployed with explicit
+approval on December 29, 2026. All ten production UI acceptance
+areas passed. Production runtime verification, SQLite integrity
+and workspace preservation at cutover were confirmed.
+An independent production rollback copy was verified on Lenovo.
+RC.14 supersedes RC.13 as the accepted production baseline.
+Private Alpha readiness remains a separate quality gate.
 
 Optional browser QA can run in an independent Debian
 WSL2 environment using synthetic data and the existing

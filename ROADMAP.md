@@ -2,12 +2,12 @@
 
 ## Current development direction
 
-- v0.3.2-rc.14: project Last Modified sorting, equipment
-  lifecycle management and updated branding.
-  All Sandbox acceptance and final regression complete;
-  release integration and production approval pending.
-- v0.3.2-rc.13: accepted production baseline, including
-  the persistent Creator's Assistant composer.
+- v0.3.2-rc.14: current accepted production baseline,
+  including project Last Modified sorting, equipment lifecycle
+  management and updated branding. Deployed and accepted
+  December 29, 2026; ten production UI acceptance areas passed.
+- v0.3.2-rc.13: previous accepted production baseline,
+  introducing the persistent Creator's Assistant composer.
 
 - v0.3.2-rc.4: navigation polish, Overview card
   regression protection and automatic dashboard refresh.
@@ -106,12 +106,13 @@ Deferred beyond RC.13:
 
 ## EQ-001 — Equipment Archiving & Restoration
 
-Status: Implemented and Sandbox-accepted December 29, 2026.
+Status: Implemented and production-accepted December 29, 2026.
 Priority: Pre-Alpha requirement.
 Target: v0.3.2-rc.14.
 Automated regression and all four isolated browser suites passed.
-Physical equipment acceptance: 10/10.
-Production acceptance remains pending.
+Physical Sandbox equipment acceptance: 10/10.
+Production inventory, investment calculations and filters accepted.
+Destructive lifecycle tests were not repeated in production.
 
 ### Guiding principle
 
@@ -163,15 +164,18 @@ Retiring equipment must never erase creative history.
 
 ## RC.14 — Project and equipment workflow refinement
 
-Status: Implementation and final Sandbox validation complete.
-Release integration and production approval pending.
+Status: Production deployed and accepted December 29, 2026.
+PR #25 merged and final runtime verification complete.
 
 - Phase 1: Project Last Modified sorting accepted in Sandbox.
 - Phase 2: Equipment lifecycle accepted in Sandbox.
 - Phase 3: Branding accepted in Sandbox (6/6).
 - Centered worksheet footer accepted in browser and print (4/4).
 - Independent Lenovo Debian WSL2 browser QA operational.
-- Production remains on RC.13.
+- Production deployment completed with explicit approval.
+- Independent production rollback verified on Lenovo.
+- Production UI acceptance: 10/10.
+- Final production runtime verification: 8/8.
 
 Primary deliverables:
 
@@ -186,7 +190,7 @@ Primary deliverables:
 
 Release constraints:
 
-- RC.13 remains the accepted production baseline.
+- RC.14 is the accepted production baseline.
 - No unrelated feature expansion.
 - Development and Sandbox validation before deployment.
 - Explicit production deployment approval required.
