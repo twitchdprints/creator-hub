@@ -246,7 +246,8 @@ with tempfile.TemporaryDirectory() as td:
 
             assert save({
                 'version': current['version'],
-                'state': backup
+                'state': backup,
+                'backupRestore': True
             })[0] == 200
 
             assert read()['state'] == backup
@@ -261,7 +262,8 @@ with tempfile.TemporaryDirectory() as td:
                 'older backup would reverse association',
                 {
                     'version': current['version'],
-                    'state': older
+                    'state': older,
+                    'backupRestore': True
                 },
                 current
             )
@@ -278,7 +280,8 @@ with tempfile.TemporaryDirectory() as td:
 
             assert save({
                 'version': current['version'],
-                'state': backup
+                'state': backup,
+                'backupRestore': True
             })[0] == 200
 
             assert read()['state'] == backup

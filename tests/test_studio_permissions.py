@@ -182,6 +182,82 @@ with tempfile.TemporaryDirectory() as td:
 
             print("PASS: Management writes preserved")
 
+            # EQ-001: equipment lifecycle writes require management.
+            from copy import deepcopy
+
+            code, equipment_fixture = req(admin, '/api/state')
+            assert code == 200
+
+            fixture = deepcopy(equipment_fixture['state'])
+            fixture['equipment'].append({
+                'id': 'studio-eq-test',
+                'name': 'Synthetic studio camera',
+                'category': 'Camera',
+                'condition': 'Ready',
+                'notes': '',
+                'purchaseCost': '435.00'
+            })
+
+            assert req(admin, '/api/state', {
+                'version': equipment_fixture['version'],
+                'state': fixture
+            }, 'PUT')[0] == 200
+
+            _, current = req(admin, '/api/state')
+            before_equipment = snapshot()
+
+            for action in ('archive', 'restore', 'delete'):
+                candidate = deepcopy(current['state'])
+                item = next(
+                    item for item in candidate['equipment']
+                    if item['id'] == 'studio-eq-test'
+                )
+
+                if action == 'archive':
+                    item['archived'] = True
+                    item['archivedAt'] = '2026-12-29T12:00:00Z'
+                elif action == 'delete':
+                    candidate['equipment'].remove(item)
+
+                payload = {
+                    'version': current['version'],
+                    'state': candidate,
+                    'equipmentAction': {
+                        'equipmentId': 'studio-eq-test',
+                        'action': action
+                    }
+                }
+
+                assert req(
+                    display, '/api/state', payload, 'PUT'
+                )[0] == 403
+
+                assert req(
+                    guest, '/api/state', payload, 'PUT'
+                )[0] == 401
+
+                assert snapshot() == before_equipment
+
+                print('PASS EQ-001 Display and guest '+action+' blocked')
+
+            assert req(display, '/api/state', {
+                'version': current['version'],
+                'state': current['state'],
+                'backupRestore': True
+            }, 'PUT')[0] == 403
+
+            assert snapshot() == before_equipment
+
+            print('PASS EQ-001 Display backup restoration blocked')
+
+            assert req(admin, '/api/state', {
+                'version': current['version'],
+                'state': equipment_fixture['state'],
+                'backupRestore': True
+            }, 'PUT')[0] == 200
+
+            print('PASS EQ-001 original permission fixture restored')
+
             old_token = next(
                 c.value for c in display[1]
                 if c.name == 'hub_session'

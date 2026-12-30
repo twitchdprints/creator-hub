@@ -143,6 +143,410 @@ with tempfile.TemporaryDirectory() as td:
             assert H.agent.status()['dailyUsed']==2
             backup.lock.acquire();backup.run();f=next((path.parent/'backups').glob('*.json'));saved=json.loads(f.read_text());assert saved['state']['ai_reports'];assert 'test-key' not in f.read_text()
 
+            # EQ-001: actual HTTP equipment lifecycle integration.
+            from copy import deepcopy
+
+            _, eq_baseline = req('/api/state')
+
+            def eq_read():
+                code, result = req('/api/state')
+                assert code == 200
+                return result
+
+            def eq_save(mutator, expected=200, **options):
+                before = eq_read()
+                candidate = deepcopy(before)
+                mutator(candidate['state'])
+                candidate.update(options)
+
+                code, result = req('/api/state', candidate, 'PUT')
+                assert code == expected, (expected, code, result)
+
+                after = eq_read()
+
+                if expected != 200:
+                    assert after == before, 'Rejected save changed workspace'
+                else:
+                    assert after['version'] == before['version'] + 1
+
+                return after
+
+            def eq_item(state):
+                return next(
+                    item for item in state['equipment']
+                    if item['id'] == 'eq001-test'
+                )
+
+            def eq_archive(state):
+                item = eq_item(state)
+                item['archived'] = True
+                item['archivedAt'] = '2026-12-29T12:00:00Z'
+
+            def eq_restore(state):
+                item = eq_item(state)
+                item.pop('archived', None)
+                item.pop('archivedAt', None)
+
+            def eq_delete(state):
+                state['equipment'] = [
+                    item for item in state['equipment']
+                    if item['id'] != 'eq001-test'
+                ]
+
+            def eq_intent(action):
+                return {
+                    'equipmentId': 'eq001-test',
+                    'action': action
+                }
+
+            original = {
+                'id': 'eq001-test',
+                'name': 'EQ001 Synthetic Camera',
+                'category': 'Camera',
+                'condition': 'Ready',
+                'notes': 'Original metadata',
+                'purchaseCost': '435.00',
+                'purchaseDate': '2026-12-15',
+                'favorite': True
+            }
+
+            eq_save(
+                lambda s:s['equipment'].append(deepcopy(original))
+            )
+
+            print('PASS EQ-001 ordinary equipment creation')
+
+            eq_save(eq_archive, 409)
+
+            print('PASS EQ-001 silent archive rejected')
+
+            eq_save(eq_delete, 409, equipmentAction=eq_intent('delete'))
+
+            print('PASS EQ-001 active deletion rejected')
+
+            result = eq_save(
+                eq_archive,
+                equipmentAction=eq_intent('archive')
+            )
+
+            expected_item = deepcopy(original)
+            expected_item['archived'] = True
+            expected_item['archivedAt'] = '2026-12-29T12:00:00Z'
+
+            assert eq_item(result['state']) == expected_item
+            assert result['state']['projects'] == eq_baseline['state']['projects']
+
+            print('PASS EQ-001 archive preserves complete record and project metadata')
+
+            eq_save(
+                lambda s:eq_item(s).update({'notes':'Unexpected edit'}),
+                409
+            )
+
+            print('PASS EQ-001 archived equipment read-only')
+
+            eq_save(eq_restore, 409)
+
+            print('PASS EQ-001 silent restore rejected')
+
+            eq_save(eq_delete, 409)
+
+            print('PASS EQ-001 silent permanent deletion rejected')
+
+            eq_save(
+                eq_restore,
+                400,
+                equipmentAction={'equipmentId':'eq001-test','action':'invalid'}
+            )
+
+            print('PASS EQ-001 invalid action rejected')
+
+            eq_save(
+                eq_restore,
+                400,
+                equipmentAction=eq_intent('restore'),
+                backupRestore=True
+            )
+
+            print('PASS EQ-001 combined recovery and lifecycle operation rejected')
+
+            def eq_unrelated(state):
+                eq_restore(state)
+                state['projects'][0]['title'] = 'Unexpected project edit'
+
+            eq_save(
+                eq_unrelated,
+                409,
+                equipmentAction=eq_intent('restore')
+            )
+
+            print('PASS EQ-001 unrelated project mutation rejected')
+
+            def eq_other_gear(state):
+                eq_restore(state)
+                state['equipment'][0]['notes'] = 'Unexpected gear edit'
+
+            eq_save(
+                eq_other_gear,
+                409,
+                equipmentAction=eq_intent('restore')
+            )
+
+            print('PASS EQ-001 unrelated equipment mutation rejected')
+
+            result = eq_save(
+                eq_restore,
+                equipmentAction=eq_intent('restore')
+            )
+
+            assert eq_item(result['state']) == original
+
+            print('PASS EQ-001 restoration preserves original ID and metadata')
+
+            stale = eq_read()
+
+            eq_save(
+                eq_archive,
+                equipmentAction=eq_intent('archive')
+            )
+
+            eq_archive(stale['state'])
+            stale['equipmentAction'] = eq_intent('archive')
+
+            before = eq_read()
+            assert req('/api/state', stale, 'PUT')[0] == 409
+            assert eq_read() == before
+
+            print('PASS EQ-001 stale revision rejected without mutation')
+
+            # Restore the original record before creating a historical reference.
+            eq_save(
+                eq_restore,
+                equipmentAction=eq_intent('restore')
+            )
+
+            def eq_reference(state):
+                state['projects'][0]['description'] += (
+                    ' | ' + original['name']
+                )
+
+            eq_save(eq_reference)
+
+            eq_save(
+                eq_archive,
+                equipmentAction=eq_intent('archive')
+            )
+
+            eq_save(
+                eq_delete,
+                409,
+                equipmentAction=eq_intent('delete')
+            )
+
+            print('PASS EQ-001 referenced equipment deletion rejected')
+
+            def eq_remove_reference_and_delete(state):
+                state['projects'][0]['description'] = (
+                    eq_baseline['state']['projects'][0]['description']
+                )
+                eq_delete(state)
+
+            eq_save(
+                eq_remove_reference_and_delete,
+                409,
+                equipmentAction=eq_intent('delete')
+            )
+
+            print('PASS EQ-001 simultaneous reference removal and deletion rejected')
+
+            # Remove only the synthetic reference in a separate save.
+            eq_save(
+                lambda s:s['projects'][0].update({
+                    'description':
+                        eq_baseline['state']['projects'][0]['description']
+                })
+            )
+
+            archived_snapshot = eq_read()
+
+            result = eq_save(
+                eq_delete,
+                equipmentAction=eq_intent('delete')
+            )
+
+            assert not any(
+                item['id'] == 'eq001-test'
+                for item in result['state']['equipment']
+            )
+
+            print('PASS EQ-001 explicit unreferenced deletion accepted')
+
+            # Recovery of an archived record through explicit backup restore.
+            result = eq_save(
+                lambda s:s['equipment'].append(
+                    deepcopy(eq_item(archived_snapshot['state']))
+                ),
+                backupRestore=True
+            )
+
+            assert eq_item(result['state']) == eq_item(
+                archived_snapshot['state']
+            )
+
+            print('PASS EQ-001 backup recovery preserves archived metadata')
+
+            eq_save(
+                lambda s:eq_item(s).update({'archivedAt':'invalid'}),
+                400
+            )
+
+            print('PASS EQ-001 malformed archive metadata rejected')
+
+            # Restore the complete original test fixture.
+            current = eq_read()
+
+            code, result = req('/api/state', {
+                'version': current['version'],
+                'state': deepcopy(eq_baseline['state']),
+                'backupRestore': True
+            }, 'PUT')
+
+            assert code == 200, result
+            assert eq_read()['state'] == eq_baseline['state']
+
+            print('PASS EQ-001 original test workspace restored')
+            print('=== EQ-001 HTTP INTEGRATION PASSED ===')
+
+            # RC14: timestamp HTTP edge cases.
+            timestamp_baseline = eq_read()
+
+            # Ordinary saves cannot manufacture modification dates.
+            candidate = deepcopy(timestamp_baseline)
+            candidate['state']['projects'][0]['modifiedAt'] = (
+                '2099-01-01T00:00:00Z'
+            )
+
+            code, response = req('/api/state', candidate, 'PUT')
+            assert code == 200, response
+
+            current = eq_read()
+            assert current['state'] == timestamp_baseline['state']
+
+            assert response['projectModifiedAt']['p'] == (
+                timestamp_baseline['state']['projects'][0].get('modifiedAt')
+            )
+
+            print('PASS RC14 ordinary timestamp forgery ignored')
+
+            # Explicit recovery must reject malformed timestamps.
+            for invalid in (
+                'invalid',
+                '2026-02-30T12:00:00Z',
+                123,
+                None
+            ):
+                before = eq_read()
+                candidate = deepcopy(before)
+                candidate['backupRestore'] = True
+                candidate['state']['projects'][0]['modifiedAt'] = invalid
+
+                code, response = req('/api/state', candidate, 'PUT')
+                assert code == 400, response
+                assert eq_read() == before
+
+            print('PASS RC14 invalid backup timestamps rejected')
+
+            # Backup restoration intent must be Boolean.
+            before = eq_read()
+            candidate = deepcopy(before)
+            candidate['backupRestore'] = 'true'
+
+            assert req('/api/state', candidate, 'PUT')[0] == 400
+            assert eq_read() == before
+
+            print('PASS RC14 invalid recovery intent rejected')
+
+            # Explicit restoration preserves historical timestamps.
+            candidate = deepcopy(before)
+            candidate['backupRestore'] = True
+            candidate['state']['projects'][0]['modifiedAt'] = (
+                '2026-12-01T12:00:00.123456Z'
+            )
+
+            code, response = req('/api/state', candidate, 'PUT')
+            assert code == 200, response
+
+            current = eq_read()
+            assert current['state'] == candidate['state']
+
+            assert response['projectModifiedAt']['p'] == (
+                '2026-12-01T12:00:00.123456Z'
+            )
+
+            print('PASS RC14 historical timestamp recovery and response metadata')
+
+            # A genuine project edit advances modification metadata.
+            before = eq_read()
+            candidate = deepcopy(before)
+            candidate['state']['projects'][0]['title'] = (
+                'Synthetic timestamp edit'
+            )
+
+            code, response = req('/api/state', candidate, 'PUT')
+            assert code == 200, response
+
+            current = eq_read()
+            stamp = current['state']['projects'][0]['modifiedAt']
+
+            assert server.project_modified_datetime(stamp) > (
+                server.project_modified_datetime(
+                    before['state']['projects'][0]['modifiedAt']
+                )
+            )
+
+            assert response['projectModifiedAt']['p'] == stamp
+
+            print('PASS RC14 genuine edit advances saved timestamp')
+
+            # An extreme imported timestamp cannot prevent editing.
+            candidate = deepcopy(current)
+            candidate['backupRestore'] = True
+            candidate['state']['projects'][0]['modifiedAt'] = (
+                '9999-12-31T23:59:59.999999Z'
+            )
+
+            assert req('/api/state', candidate, 'PUT')[0] == 200
+
+            candidate = eq_read()
+            candidate['state']['projects'][0]['title'] = (
+                'Extreme timestamp recovery test'
+            )
+
+            code, response = req('/api/state', candidate, 'PUT')
+            assert code == 200, response
+
+            current = eq_read()
+            stamp = current['state']['projects'][0]['modifiedAt']
+
+            assert server.project_modified_datetime(stamp) is not None
+            assert not stamp.startswith('9999')
+            assert response['projectModifiedAt']['p'] == stamp
+
+            print('PASS RC14 extreme imported timestamp remains editable')
+
+            # Restore the original synthetic test fixture.
+            code, response = req('/api/state', {
+                'version': current['version'],
+                'state': deepcopy(timestamp_baseline['state']),
+                'backupRestore': True
+            }, 'PUT')
+
+            assert code == 200, response
+            assert eq_read()['state'] == timestamp_baseline['state']
+
+            print('PASS RC14 original timestamp fixture restored')
+            print('=== RC14 TIMESTAMP HTTP EDGE CASES PASSED ===')
+
             # P0-001: incomplete responses must preserve project data.
             _, before = req('/api/state')
             H.agent.daily = 4  # Temporary test instance only.
@@ -424,7 +828,8 @@ with tempfile.TemporaryDirectory() as td:
 
                 recovery = {
                     'version': empty['version'],
-                    'state': copy.deepcopy(snapshot['state'])
+                    'state': copy.deepcopy(snapshot['state']),
+                    'backupRestore': True
                 }
 
                 assert req('/api/state', recovery, 'PUT')[0] == 200
@@ -463,7 +868,46 @@ with tempfile.TemporaryDirectory() as td:
             assert req('/api/state', restore, 'PUT')[0] == 200
 
             _, restored = req('/api/state')
-            assert restored['state'] == published['state']
+            # Individual project restoration advances modification
+            # metadata while preserving all creative content and history.
+            expected = copy.deepcopy(published['state'])
+
+            restored_project = next(
+                p for p in restored['state']['projects']
+                if p['id'] == 'p'
+            )
+
+            archived_project = next(
+                p for p in archived['state']['projects']
+                if p['id'] == 'p'
+            )
+
+            restored_stamp = server.project_modified_datetime(
+                restored_project.get('modifiedAt')
+            )
+
+            archived_stamp = server.project_modified_datetime(
+                archived_project.get('modifiedAt')
+            )
+
+            assert restored_stamp is not None
+            assert archived_stamp is not None
+            assert restored_stamp > archived_stamp
+
+            expected_project = next(
+                p for p in expected['projects']
+                if p['id'] == 'p'
+            )
+
+            expected_project['modifiedAt'] = (
+                restored_project['modifiedAt']
+            )
+
+            # Only the restored project's modification timestamp
+            # may differ from its original published workspace.
+            assert restored['state'] == expected
+
+            print('PASS restoration timestamp advancement and exact content preservation')
 
             print('PASS archive lifecycle, explicit intent, associated history, Assistant protection and restoration')
 

@@ -125,6 +125,12 @@ with sqlite3.connect(db) as conn:
         'notes': 'Synthetic filming session'
     })
 
+    # Include existing preset schema defaults before
+    # recording the synthetic workspace baseline.
+    for preset in state.get('presets', []):
+        for field in ('audio', 'lut', 'mist', 'nd'):
+            preset.setdefault(field, '')
+
     if not server.valid_state(state):
         import sys
         import linecache
