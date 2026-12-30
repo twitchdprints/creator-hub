@@ -4,8 +4,8 @@
 
 - v0.3.2-rc.14: project Last Modified sorting, equipment
   lifecycle management and updated branding.
-  Project and equipment Sandbox acceptance complete;
-  final release validation and production approval pending.
+  All Sandbox acceptance and final regression complete;
+  release integration and production approval pending.
 - v0.3.2-rc.13: accepted production baseline, including
   the persistent Creator's Assistant composer.
 
@@ -163,7 +163,8 @@ Retiring equipment must never erase creative history.
 
 ## RC.14 — Project and equipment workflow refinement
 
-Status: Implementation complete; final release validation pending.
+Status: Implementation and final Sandbox validation complete.
+Release integration and production approval pending.
 
 - Phase 1: Project Last Modified sorting accepted in Sandbox.
 - Phase 2: Equipment lifecycle accepted in Sandbox.

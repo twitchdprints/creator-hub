@@ -24,8 +24,9 @@ and physical Sandbox acceptance.
 
 Development and browser regression passed after branding
 implementation. Branding and centered worksheet footer
-acceptance are complete. Final CSS regression and release
-integration remain pending. Production continues to run v0.3.2-rc.13,
+acceptance are complete. Final development and browser
+regression passed at application checkpoint `508804e`.
+Release integration remains pending. Production continues to run v0.3.2-rc.13,
 deployed and accepted December 28, 2026.
 RC.14 production deployment requires explicit approval.
 

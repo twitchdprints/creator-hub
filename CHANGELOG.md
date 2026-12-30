@@ -48,7 +48,10 @@
 - Post-branding development and browser regression passed.
 - Branding acceptance: 6/6.
 - Centered worksheet footer acceptance: 4/4.
-- Final CSS regression and release integration pending.
+- Final development regression passed after worksheet refinement.
+- Final Lenovo browser regression: 4/4 passed at `508804e`.
+- All eight changed Sandbox runtime files verified.
+- Release integration and production approval pending.
 - Production remains on accepted RC.13.
 - RC.14 production deployment requires explicit approval.
 
