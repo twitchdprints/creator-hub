@@ -28,6 +28,7 @@ const context = vm.createContext({
     field: () => '',
     selectField: () => '',
     types: ['YouTube video'],
+    productionTypes: ['Photography', 'Videography', 'Hybrid'],
     openModal: (title, html) => {
         assert.equal(title, 'Review and approve project tasks');
         assert.match(html, /value="new"/);

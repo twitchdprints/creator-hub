@@ -89,3 +89,7 @@ PYTHONPATH=. python3 tests/test_equipment_ai_context.py
 
 # EQ-001 — Equipment category protection
 node tests/test_equipment_categories.js
+
+# WF-002 — Production classification
+PYTHONPATH=. python3 tests/test_production_classification.py
+node tests/test_production_classification_ui.js

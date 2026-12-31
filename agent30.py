@@ -35,7 +35,7 @@ def context(state, backup, notes=False):
     # Deliberate allowlist: no config, credentials, arbitrary file paths or image data.
     x={'asOfUTC':now().isoformat(), 'backup':{k:backup.get(k) for k in ('lastRun','running','nasConfigured','driveConfigured','intervalHours')},
        'backupDestinations':{k:('OK' if v=='OK' else 'Failed') for k,v in backup.get('results',{}).items() if k in ('Local','NAS','Google Drive')}}
-    x['projects']=rows(state,'projects',['title','type','status','date']+(['description'] if notes else []),30)
+    x['projects']=rows(state,'projects',['title','type','productionType','status','date']+(['description'] if notes else []),30)
     # EQ-001: archived equipment is unavailable for new productions.
     active_equipment = [
         item for item in state.get('equipment', [])
@@ -71,7 +71,7 @@ def project_context(state, project_id, notes=False):
     result={
         'project': {
             k:clipped(p.get(k,'')) for k in
-            ['title','type','status','date']
+            ['title','type','productionType','status','date']
         },
         'shots': [],
         'checklist': [],

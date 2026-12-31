@@ -2006,7 +2006,7 @@ function studioProjectResults() {
 function studioProjectList() {
     return head(
         'STUDIO DISPLAY',
-        'Video projects',
+        'Projects',
         'Browse your production workspace in read-only mode.'
     ) + `
         <div class="toolbar">
