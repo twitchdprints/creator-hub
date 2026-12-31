@@ -457,6 +457,7 @@ def valid_state(s):
             if key == 'projects':
                 if not string_fields(x, ['title','type','status','date','description']): return False
                 if x['status'] not in ['Planning','Filming','Editing','Ready','Published']: return False
+                if 'productionType' in x and x['productionType'] not in ('Photography', 'Videography', 'Hybrid'): return False
                 if not valid_project_archive(x): return False
                 for k in ['shots','checklist']:
                     if not isinstance(x.get(k), list): return False
