@@ -125,6 +125,11 @@ PY
     echo "PASS: $SUITE"
 )
 
+if [ "${1:-}" = "classification" ]; then
+    run_suite production_classification_test.js
+    exit 0
+fi
+
 run_suite studio_functional_test.js
 run_suite studio_responsive_test.js
 run_suite assistant_composer_test.js
