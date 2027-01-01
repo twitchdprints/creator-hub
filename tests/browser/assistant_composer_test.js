@@ -441,6 +441,14 @@ async function main() {
 
         console.log('PASS: Successful reply clears draft');
 
+        assert.equal(await evaluate(`
+            !document.querySelector('#ai-approve').disabled &&
+            !document.querySelector('#ai33-plan').disabled
+        `),true);
+
+        console.log('PASS: Complete response enables both imports');
+
+
         console.log('=== FOLLOW-UP CONTEXT ===');
 
         await draft('Continue with a detailed shot list.');
@@ -627,6 +635,28 @@ async function main() {
         );
 
         console.log('PASS: Recoverable malformed response recognized');
+
+        assert.equal(await evaluate(`
+            document.querySelector('#ai-approve').disabled &&
+            document.querySelector('#ai33-plan').disabled &&
+            !document.querySelector('#ai36-review-recovery').disabled
+        `),true);
+
+        assert.equal(await evaluate(`
+            document.querySelector('#ai-import-guidance')
+                .textContent.includes('Normal import is unavailable')
+        `),true);
+
+        assert.equal(await evaluate(`
+            !document.querySelector('#ai31-copy').disabled &&
+            !document.querySelector('#ai-save-report').disabled &&
+            !document.querySelector('#ai-question').disabled
+        `),true);
+
+        console.log('PASS: Malformed response disables normal imports');
+        console.log('PASS: Eligible recovery remains available');
+        console.log('PASS: Persistent guidance and response actions retained');
+
 
         const beforeRecovery=await evaluate(
             'JSON.stringify(state.projects)'
@@ -817,6 +847,70 @@ async function main() {
             'Continuation response saved'
         );
 
+
+
+        assert.equal(await evaluate(`
+            !document.querySelector('#ai-approve').disabled &&
+            !document.querySelector('#ai33-plan').disabled
+        `),true);
+
+        console.log('PASS: Complete follow-up re-enables normal imports');
+
+        const truncated=[
+            '[[TITLE]]',
+            'Synthetic incomplete production',
+            '[[END]]',
+            '[[CHECKLIST]]',
+            'Prepare camera',
+            '[Response reached output limit.]'
+        ].join('\n');
+
+        await draft('Synthetic truncation acceptance');
+        await submit();
+
+        await until(
+            'Boolean(window.__composerQA.pending)',
+            'Truncation acceptance request'
+        );
+
+        await evaluate(
+            "window.__composerQA.finish('saved',"+
+            JSON.stringify(truncated)+")"
+        );
+
+        await until(
+            '!aiBusy && !ai32Unsaved && '+
+            'aiHistory.length==='+(originalHistoryLength+4),
+            'Truncated response received'
+        );
+
+        assert.equal(await evaluate(`
+            document.querySelector('#ai-approve').disabled &&
+            document.querySelector('#ai33-plan').disabled &&
+            !document.querySelector('#ai36-review-recovery')
+        `),true);
+
+        console.log('PASS: Truncated response disables both imports and recovery');
+
+        const beforeBlockedClick=await evaluate(
+            'JSON.stringify(state.projects)'
+        );
+
+        await evaluate(`
+            document.querySelector('#ai-approve').click();
+            document.querySelector('#ai33-plan').click();
+        `);
+
+        assert.equal(await evaluate(
+            'JSON.stringify(state.projects)'
+        ),beforeBlockedClick);
+
+        assert.equal(await evaluate(`
+            !document.querySelector('#modal').open
+        `),true);
+
+        console.log('PASS: Disabled buttons cannot open import review');
+
         console.log('=== RC16 DEDICATED BROWSER CHECKS PASSED ===');
 
         console.log('=== UNSAVED RESPONSE PROTECTION ===');
@@ -847,7 +941,7 @@ async function main() {
 
         assert.equal(await evaluate(
             'aiHistory.length'
-        ),originalHistoryLength+4);
+        ),originalHistoryLength+5);
 
         console.log('PASS: Unsaved reply retained and protected');
 
