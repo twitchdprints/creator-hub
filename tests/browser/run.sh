@@ -125,6 +125,11 @@ PY
     echo "PASS: $SUITE"
 )
 
+if [ "${1:-}" = "default-preset" ]; then
+    run_suite project_default_preset_test.js
+    exit 0
+fi
+
 if [ "${1:-}" = "classification" ]; then
     run_suite production_classification_test.js
     exit 0
