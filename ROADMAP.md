@@ -33,7 +33,8 @@ Future features are not committed to specific release dates.
 ## RC.15 — Creator workflow foundation
 
 Status: Approved for isolated development.
-Phase 1A Sandbox-accepted December 31, 2026.
+All four Phase 1 workstreams Sandbox-accepted December 31, 2026.
+Production deployment approval remains pending.
 RC.14 remains the accepted production baseline.
 
 ### Phase 1A — WF-002: Production classification
@@ -55,7 +56,7 @@ Status: Implemented and Sandbox-accepted.
 ### Phase 1B — WF-003: Project default camera presets
 
 Status: Implemented and isolated browser-accepted.
-Physical Sandbox acceptance pending.
+Physical Sandbox acceptance complete.
 
 - Implementation checkpoint: `596d070`.
 - Browser acceptance checkpoint: `1d83cab`.
@@ -66,7 +67,7 @@ Physical Sandbox acceptance pending.
 - Saved project defaults are independent snapshots.
 - Library edits and deletion do not alter saved defaults.
 - Checklist tasks and AI imports do not inherit defaults.
-- Deployment deferred pending DEV power stability.
+- Controlled DEV deployment and physical acceptance complete.
 
 - Optional project-level default camera preset.
 - Reuse the existing saved camera preset library.
@@ -81,7 +82,7 @@ Physical Sandbox acceptance pending.
 
 Status: Implemented, isolated browser-accepted and scoped
 accessibility validation complete.
-Physical Sandbox acceptance pending.
+Physical Sandbox acceptance complete.
 
 - Implementation checkpoint: `9cb0eb1`.
 - Browser and accessibility checkpoint: `7c51290`.
@@ -92,7 +93,7 @@ Physical Sandbox acceptance pending.
 - Light, Dark and Dim sampled contrast checks passed.
 - Native Enter and Space activation verified.
 - Accessible Before and After comparisons.
-- Deployment deferred pending DEV power stability.
+- Controlled DEV deployment and physical acceptance complete.
 
 - Extend existing bulk shot selection and management.
 - Support filling missing technical settings.
@@ -106,7 +107,7 @@ Physical Sandbox acceptance pending.
 
 Status: Implemented, isolated browser-accepted and scoped
 accessibility validation complete.
-Physical Sandbox acceptance pending.
+Physical Sandbox acceptance complete.
 
 - Implementation checkpoint: `25b60f5`.
 - Full automated regression: 486 PASS messages.
@@ -124,7 +125,7 @@ Physical Sandbox acceptance pending.
 - All 1,200 sampled text contrast measurements passed.
 - Minimum camera input height: 46 CSS pixels.
 - Keyboard Tab traversal and visible 3px focus verified.
-- Deployment deferred pending DEV power stability.
+- Controlled DEV deployment and physical acceptance complete.
 
 Potential future usability refinements:
 

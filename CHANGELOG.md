@@ -131,15 +131,30 @@
 - Implementation checkpoint: `25b60f5`.
 - Physical Sandbox acceptance remains pending.
 
+### RC.15 final Sandbox acceptance
+
+- Controlled DEV deployment completed December 31, 2026.
+- Eight changed runtime files installed and checksum-verified.
+- Independent Lenovo rollback archive verified.
+- Physical acceptance of remaining workflows: 23/23.
+- All four approved Phase 1 workstreams Sandbox-accepted.
+- Temporary test records removed.
+- Workspace revision advanced from 159 to 161.
+- Original workspace records preserved after expected CPL
+  normalization and project modification metadata changes.
+- Zero unexpected workspace differences.
+- SQLite integrity, HTTP readiness and filesystem health passed.
+- Production deployment remains subject to explicit approval.
+
 ### Development status
 
 - Phase 1A Sandbox acceptance complete December 31, 2026.
 - Phase 1B implemented and browser-accepted December 31, 2026.
-- Phase 1B physical Sandbox acceptance deferred.
+- Phase 1B physical Sandbox acceptance complete.
 - Phase 1C implemented and browser-accepted December 31, 2026.
-- Phase 1C physical Sandbox acceptance deferred.
+- Phase 1C physical Sandbox acceptance complete.
 - Phase 1D implemented and browser-accepted December 31, 2026.
-- Phase 1D physical Sandbox acceptance deferred.
+- Phase 1D physical Sandbox acceptance complete.
 - All four approved Phase 1 workstreams have completed isolated
   implementation and browser acceptance.
 - RC.14 remains the accepted production release.

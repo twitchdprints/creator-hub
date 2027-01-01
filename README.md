@@ -61,8 +61,7 @@ Optional project default camera presets populate newly created
 manual shots using independent settings snapshots. Existing
 shots and individual overrides remain unchanged.
 
-Physical Sandbox acceptance remains pending while DEV power
-stability is addressed.
+Physical Sandbox acceptance is complete.
 
 RC.15 Phase 1C (WF-004) implementation, isolated browser
 acceptance and scoped accessibility validation are complete.
@@ -75,7 +74,7 @@ Accessible comparisons include explicit Before and After labels,
 keyboard operation, readable contrast across all three themes
 and responsive layouts without nested preview scrolling.
 
-Physical Sandbox acceptance remains pending.
+Physical Sandbox acceptance is complete.
 
 RC.15 Phase 1D (WF-005) implementation, isolated browser
 acceptance and scoped accessibility validation are complete.
@@ -95,8 +94,16 @@ browser suites were recorded successfully. Scoped accessibility
 validation passed 24 layout and theme combinations with 1,200
 sampled contrast measurements.
 
-Physical Sandbox acceptance of WF-003 through WF-005 remains
-pending while DEV power stability is addressed.
+All four RC.15 Phase 1 workstreams are Sandbox-accepted
+as of December 31, 2026.
+
+Controlled DEV deployment, physical acceptance of the remaining
+workflows (23/23), temporary fixture cleanup and final workspace
+integrity verification passed.
+
+Historical power warnings remain under monitoring. Replacement
+power supply arrival was not required for the controlled DEV
+deployment after current health checks passed.
 
 RC.14 remains the accepted production release.
 RC.15 production deployment has not been authorized.
