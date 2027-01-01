@@ -1667,6 +1667,70 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
 // V3.1.5 structured camera imports
 const ai35Order='description | focal length | fps | shutter | aperture | lighting | movement | duration | camera body | lens | resolution | ISO | white balance | color profile | focus | stabilization | orientation | preset | exposure compensation | ND filter';
 const ai35Technical=ai33Fields.map(([k])=>k).filter(k=>!['lighting','movement','duration'].includes(k));
+// WF-003 — Shared library-to-shot camera settings mapping.
+function cameraPresetSettings(preset){
+    if(!preset || typeof preset !== 'object'){
+        return {};
+    }
+
+    const values = {
+        ...preset,
+        body: preset.camera,
+        preset: preset.name
+    };
+
+    return Object.fromEntries(
+        ai35Technical
+            .filter(key =>
+                typeof values[key] === 'string' &&
+                values[key].trim()
+            )
+            .map(key => [
+                key,
+                values[key].slice(0,250)
+            ])
+    );
+}
+
+function projectPresetSnapshot(preset){
+    if(
+        !preset ||
+        typeof preset.id !== 'string' ||
+        !preset.id.trim() ||
+        preset.id.length > 200
+    ){
+        return null;
+    }
+
+    const settings = cameraPresetSettings(preset);
+
+    // Only fields supported by the current preset library.
+    const keys = [
+        'focal','fps','shutter','aperture',
+        'body','lens','resolution','iso','wb',
+        'profile','focus','stabilization',
+        'orientation','preset','nd'
+    ];
+
+    const snapshot = Object.fromEntries(
+        keys
+            .filter(key => settings[key]?.trim())
+            .map(key => [
+                key,
+                settings[key].trim()
+            ])
+    );
+
+    if(!snapshot.preset || !snapshot.body){
+        return null;
+    }
+
+    return {
+        presetId: preset.id,
+        settings: snapshot
+    };
+}
+
 function ai35Serialize(t){if(!t.camera)return t.text.replace(/\|/g,' / ');return [t.text,...ai33Fields.map(([k])=>t.camera[k]||'')].map(x=>String(x).replace(/\|/g,' / ').replace(/[\r\n]+/g,' ')).join(' | ');}
 function ai35Marked(source){const cards=ai33Block(source,'SHOTCARDS');if(cards.length)return cards;return ai35Table(source);}
 function ai35Table(source,onRow=null){const lines=ai31Lines(source),out=[];let shotSection=false;
@@ -1676,7 +1740,7 @@ function ai35Table(source,onRow=null){const lines=ai31Lines(source),out=[];let s
   let j=i+2;for(;j<lines.length&&lines[j].trim().startsWith('|');j++){const cells=ai31Cells(lines[j]);if(cells.length!==headers.length)break;const t={text:'',camera:{}};headers.forEach((k,n)=>{if(!k)return;const v=cells[n].replace(/\*\*/g,'').trim();if(k==='text'&&!/^\d+$/.test(v))t.text=v;else if(k!=='text')t.camera[k]=v;});if(!t.text)t.text=t.camera.movement||'';if(!t.text&&shotSection)t.text='Shot '+(out.length+1);if(t.text&&Object.values(t.camera).some(Boolean)){if(onRow)onRow(t,cells,ai31Cells(l));out.push(ai35Serialize(t));}}i=j-1;
  }return out;}
 function ai35PresetTools(prefix,previous=null){const presets=state.presets||[];return `<div class="ai35-preset-tools"><label for="${prefix}-preset">Apply a saved camera preset</label><select id="${prefix}-preset"><option value="">Choose preset…</option>${presets.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select><button type="button" class="btn ghost small" id="${prefix}-apply">Apply preset</button>${previous?`<button type="button" class="btn ghost small" id="${prefix}-previous">Copy settings from previous shot</button>`:''}<p class="muted small-text">Applies nonempty technical settings to this draft only. Lighting, movement and clip duration stay unchanged.</p></div>`;}
-function ai35BindPreset(prefix,inputName,previous=null){const assign=values=>{for(const k of ai35Technical){const el=$('#f-'+inputName+k);if(el&&typeof values[k]==='string'&&values[k].trim())el.value=values[k].slice(0,250);}};const apply=$('#'+prefix+'-apply');if(apply)apply.onclick=()=>{if(saving)return;const p=(state.presets||[]).find(x=>x.id===$('#'+prefix+'-preset').value);if(!p){ai34ModalMessage('Choose a saved camera preset.');return;}if(!confirm('Apply nonempty preset settings to this draft, replacing matching fields?'))return;const values={...p,body:p.camera,preset:p.name};assign(values);ai34ModalMessage('Preset applied to draft. Save to keep it.',false);};const prev=$('#'+prefix+'-previous');if(prev)prev.onclick=()=>{if(saving)return;if(!previous?.camera||!ai35Technical.some(k=>previous.camera[k])){ai34ModalMessage('Previous shot has no technical settings.');return;}if(confirm('Copy nonempty technical settings from the previous shot into this draft?')){assign(previous.camera);ai34ModalMessage('Previous settings copied to draft.',false);}};}
+function ai35BindPreset(prefix,inputName,previous=null){const assign=values=>{for(const k of ai35Technical){const el=$('#f-'+inputName+k);if(el&&typeof values[k]==='string'&&values[k].trim())el.value=values[k].slice(0,250);}};const apply=$('#'+prefix+'-apply');if(apply)apply.onclick=()=>{if(saving)return;const p=(state.presets||[]).find(x=>x.id===$('#'+prefix+'-preset').value);if(!p){ai34ModalMessage('Choose a saved camera preset.');return;}if(!confirm('Apply nonempty preset settings to this draft, replacing matching fields?'))return;assign(cameraPresetSettings(p));ai34ModalMessage('Preset applied to draft. Save to keep it.',false);};const prev=$('#'+prefix+'-previous');if(prev)prev.onclick=()=>{if(saving)return;if(!previous?.camera||!ai35Technical.some(k=>previous.camera[k])){ai34ModalMessage('Previous shot has no technical settings.');return;}if(confirm('Copy nonempty technical settings from the previous shot into this draft?')){assign(previous.camera);ai34ModalMessage('Previous settings copied to draft.',false);}};}
 function ai35ApprovalRows(source,kind,manual){
     if(ai32Incomplete(source))return [];
 

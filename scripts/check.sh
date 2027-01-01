@@ -93,3 +93,8 @@ node tests/test_equipment_categories.js
 # WF-002 — Production classification
 PYTHONPATH=. python3 tests/test_production_classification.py
 node tests/test_production_classification_ui.js
+
+# WF-003 — Project default camera presets
+PYTHONPATH=. python3 tests/test_project_default_preset.py
+
+node tests/test_project_default_preset_ui.js

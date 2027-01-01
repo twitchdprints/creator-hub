@@ -2614,6 +2614,81 @@ const field=(label,name,value='',kind='text',required=false)=>`<div class="form-
 const selectField=(label,name,arr,val)=>`<div class="form-field"><label for="f-${name}">${label}</label><select id="f-${name}" name="${name}">${options(arr,val)}</select></div>`;
 function openModal(title,fields,save,leadingActions=''){$('#modal').classList.remove('ai34-wide','ai34-film','unbound-shot-editor');
 if(title==='Edit shot')$('#modal').classList.add('unbound-shot-editor');if(title==='Review production plan')$('#modal').classList.add('ai34-wide');ai34ModalMessage('',false);$('#modal-title').textContent=title;$('#modal-fields').innerHTML=fields;$('#modal-leading-actions').innerHTML=leadingActions;modalSave=save;$('#modal').showModal();$('#modal-fields').querySelector('input,select,textarea')?.focus();}
+// WF-003 — Optional project default camera preset.
+function projectDefaultPresetField(project){
+    const current = project?.defaultCameraPreset;
+    const presets = (state.presets||[])
+        .filter(preset => projectPresetSnapshot(preset));
+
+    const choices = [
+        `<option value="" ${current?'':'selected'}>
+            No default preset
+        </option>`
+    ];
+
+    if(current){
+        choices.push(
+            `<option value="keep" selected>
+                Keep saved default — ${esc(current.settings.preset)}
+            </option>`
+        );
+    }
+
+    for(const preset of presets){
+        choices.push(
+            `<option value="${esc('library:'+preset.id)}">
+                ${esc(preset.name)} — ${esc(preset.camera)}
+            </option>`
+        );
+    }
+
+    return `<div class="form-field">
+        <label for="f-projectPresetChoice">
+            Default camera preset (optional)
+        </label>
+        <select id="f-projectPresetChoice"
+                name="projectPresetChoice">
+            ${choices.join('')}
+        </select>
+        <small class="muted">
+            Applies to future manual shots only.
+            Existing shots stay unchanged.
+            Selecting a library preset captures its current settings.
+        </small>
+        ${current?`<small class="muted">
+            Saved default: ${esc(current.settings.preset)}
+            · ${esc(current.settings.body)}
+        </small>`:''}
+        ${!presets.length?`<small class="muted">
+            No usable presets in the camera library.
+        </small>`:''}
+    </div>`;
+}
+
+function projectDefaultPresetSelection(project,choice,presets){
+    if(choice===''){
+        return {ok:true,snapshot:null};
+    }
+
+    if(choice==='keep'){
+        return project?.defaultCameraPreset
+            ? {ok:true,snapshot:copy(project.defaultCameraPreset)}
+            : {ok:false};
+    }
+
+    if(typeof choice!=='string'||!choice.startsWith('library:')){
+        return {ok:false};
+    }
+
+    const id=choice.slice(8);
+    const preset=(presets||[]).find(p=>p.id===id);
+    const snapshot=projectPresetSnapshot(preset);
+
+    return snapshot
+        ? {ok:true,snapshot}
+        : {ok:false};
+}
+
 function projectModal(id){const p=state.projects.find(x=>x.id===id);if(projectIsArchived(p)){toast('Restore this project before editing.',true);return;}openModal(p?'Edit project':'New project',field('Project title','title',p?.title,'text',true)+
     selectField(
         'Production type',
@@ -2621,13 +2696,30 @@ function projectModal(id){const p=state.projects.find(x=>x.id===id);if(projectIs
         ['Unclassified',...productionTypes],
         p ? projectProductionType(p)||'Unclassified'
           : 'Videography'
-    )+`<div class="form-row">${selectField('Content type','type',types,p?.type||types[0])}${selectField('Production status','status',statuses,p?.status||statuses[0])}</div>`+field('Target publish date','date',p?.date,'date')+field('Description / creative notes','description',p?.description,'textarea'),async f=>{if(!f.title.trim())return false;const record={...p,...f,title:f.title.trim(),id:p?.id||uid(),shots:p?.shots||[],checklist:p?.checklist||[]};
+    )+projectDefaultPresetField(p)+`<div class="form-row">${selectField('Content type','type',types,p?.type||types[0])}${selectField('Production status','status',statuses,p?.status||statuses[0])}</div>`+field('Target publish date','date',p?.date,'date')+field('Description / creative notes','description',p?.description,'textarea'),async f=>{if(!f.title.trim())return false;const record={...p,...f,title:f.title.trim(),id:p?.id||uid(),shots:p?.shots||[],checklist:p?.checklist||[]};
 
     if(f.productionType==='Unclassified'){
         delete record.productionType;
     }else if(!productionTypes.includes(f.productionType)){
         toast('Choose a valid production type.',true);
         return false;
+    }
+
+    const selection=projectDefaultPresetSelection(
+        p,f.projectPresetChoice,state.presets
+    );
+
+    if(!selection.ok){
+        toast('Choose a valid camera preset or no default.',true);
+        return false;
+    }
+
+    delete record.projectPresetChoice;
+
+    if(selection.snapshot){
+        record.defaultCameraPreset=selection.snapshot;
+    }else{
+        delete record.defaultCameraPreset;
     }
 
     const ok=await update(s=>{if(p)s.projects=s.projects.map(x=>x.id===p.id?record:x);else s.projects.push(record);},p?'Project updated.':'Project created.');if(ok&&!p)go('project/'+record.id);return ok;});}
@@ -2797,7 +2889,52 @@ window.addEventListener('beforeunload',e=>{
     e.preventDefault();
     e.returnValue='';
 });
-document.addEventListener('submit',async e=>{if(!e.target.matches('.task-form'))return;e.preventDefault();const form=e.target,text=new FormData(form).get('task').trim();if(!text)return;await update(s=>s.projects.find(x=>x.id===form.dataset.project)[form.dataset.kind].push({id:uid(),text,done:false}),'Task added.');});
+// WF-003 — Independent settings for newly created manual shots.
+function projectManualTask(project,kind,text,id){
+    const task={id,text,done:false};
+
+    if(kind==='shots'&&project.defaultCameraPreset){
+        task.camera=copy(
+            project.defaultCameraPreset.settings
+        );
+    }
+
+    return task;
+}
+
+document.addEventListener('submit',async e=>{
+    if(!e.target.matches('.task-form'))return;
+
+    e.preventDefault();
+
+    const form=e.target;
+    const text=new FormData(form).get('task').trim();
+    const kind=form.dataset.kind;
+    const projectId=form.dataset.project;
+
+    if(!text||text.length>500)return;
+
+    if(!['shots','checklist'].includes(kind))return;
+
+    const project=state.projects.find(
+        x=>x.id===projectId
+    );
+
+    if(!project||projectIsArchived(project)){
+        toast('Choose an active project.',true);
+        return;
+    }
+
+    await update(s=>{
+        const target=s.projects.find(
+            x=>x.id===projectId
+        );
+
+        target[kind].push(
+            projectManualTask(target,kind,text,uid())
+        );
+    },'Task added.');
+});
 document.addEventListener('click',async e=>{const b=e.target.closest('[data-action]');if(!b)return;const {action,id,kind,task}=b.dataset;if(action==='close-modal'){reviewSaveClose();return;}if(action==='refresh'){await load(true);return;}if(!loaded||saving)return;switch(action){case 'new-project':projectModal();break;case 'edit-project':projectModal(id);break;case 'open-project':go('project/'+id);break;case 'archive-project':await projectArchive(id,'archive');break;case 'restore-project':await projectArchive(id,'restore');break;case 'delete-project':{
     const project=state.projects.find(x=>x.id===id);
     if(!project)break;
