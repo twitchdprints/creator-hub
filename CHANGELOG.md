@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.3.2-rc.15 - In development
+## v0.3.2-rc.15 - December 31, 2026
 
 ### Phase 1A — Production classification (WF-002)
 
@@ -59,7 +59,7 @@
 - Desktop and mobile screenshot inspection completed.
 - Implementation checkpoint: `596d070`.
 - Browser acceptance checkpoint: `1d83cab`.
-- Physical Sandbox acceptance remains pending.
+- Physical Sandbox acceptance subsequently completed.
 
 ### Phase 1C — Bulk camera preset assignment (WF-004)
 
@@ -93,7 +93,7 @@
 - Zero reported browser runtime errors.
 - Implementation checkpoint: `9cb0eb1`.
 - Browser and accessibility checkpoint: `7c51290`.
-- Physical Sandbox acceptance remains pending.
+- Physical Sandbox acceptance subsequently completed.
 
 ### Phase 1D — Camera settings consistency (WF-005)
 
@@ -129,7 +129,7 @@
 - Original synthetic workspaces preserved.
 - Zero reported browser runtime errors.
 - Implementation checkpoint: `25b60f5`.
-- Physical Sandbox acceptance remains pending.
+- Physical Sandbox acceptance subsequently completed.
 
 ### RC.15 final Sandbox acceptance
 
@@ -157,10 +157,26 @@
 - Phase 1D physical Sandbox acceptance complete.
 - All four approved Phase 1 workstreams have completed isolated
   implementation and browser acceptance.
-- RC.14 remains the accepted production release.
-- No RC.15 production deployment authorized.
+- RC.15 supersedes RC.14 as the accepted production release.
 
-See [RC.15 development notes](docs/releases/v0.3.2-rc.15.md).
+### Production acceptance
+
+- Integrated through GitHub PR #27; both checks passed.
+- Production merge checkpoint: `a705ae5`.
+- Controlled production deployment completed December 31, 2026.
+- All nine changed runtime files installed and verified.
+- Independent Lenovo production rollback verified.
+- Production UI acceptance: 15/15.
+- No production issues reported during acceptance.
+- Production workspace revision remained 347.
+- Exact original workspace content and checksum preserved.
+- SQLite integrity passed.
+- Service configuration unchanged.
+- NAS backup timer remained active.
+- No production throttling flags or filesystem errors.
+- Private Alpha readiness remains a separate quality gate.
+
+See [RC.15 release notes](docs/releases/v0.3.2-rc.15.md).
 
 ## v0.3.2-rc.14 - December 29, 2026
 

@@ -2,7 +2,12 @@
 
 ## Current development direction
 
-- v0.3.2-rc.14: current accepted production baseline,
+- v0.3.2-rc.15: current accepted production baseline,
+  including production classification, project default presets,
+  bulk camera preset assignment and camera settings consistency.
+  Deployed and accepted December 31, 2026; all 15 production
+  acceptance areas passed with exact workspace preservation.
+- v0.3.2-rc.14: previous accepted production baseline,
   including project Last Modified sorting, equipment lifecycle
   management and updated branding. Deployed and accepted
   December 29, 2026; ten production UI acceptance areas passed.
@@ -32,10 +37,10 @@ Future features are not committed to specific release dates.
 
 ## RC.15 — Creator workflow foundation
 
-Status: Approved for isolated development.
-All four Phase 1 workstreams Sandbox-accepted December 31, 2026.
-Production deployment approval remains pending.
-RC.14 remains the accepted production baseline.
+Status: Implemented, Sandbox-accepted and production-accepted.
+All four Phase 1 workstreams completed December 31, 2026.
+RC.15 is the accepted production baseline.
+Private Alpha readiness remains a separate quality gate.
 
 ### Phase 1A — WF-002: Production classification
 
@@ -148,6 +153,53 @@ scope for the current checkpoint.
 - Broader onboarding and accessibility validation remain
   required before Private Alpha.
 - Production deployment requires explicit approval.
+
+## UI-009 — Visual Identity & UX Refinement
+
+Status: Approved pre-Alpha initiative, December 31, 2026.
+Implementation has not started.
+No release version assigned.
+
+### Design direction
+
+Professional, cinematic, minimal and accessible.
+
+- Establish a reusable UNBOUND design system.
+- Refine the signature purple, black, gray and white palette.
+- Strengthen typography, visual hierarchy and section headings.
+- Standardize recognizable, consistent line iconography.
+- Introduce camera-inspired technical parameter displays.
+- Prototype collapsible settings groups with live summaries.
+- Reduce unnecessary mobile scrolling and keyboard activation.
+- Refine project cards, production indicators and dashboards.
+- Evaluate persistent Filming mode save and discard controls.
+- Maintain a consistent identity across Light, Dark and Dim.
+
+### Design constraints
+
+- Functionality takes priority over decoration.
+- Preserve accepted workflows, records and data structures.
+- Preserve manual workflow parity and optional AI.
+- Avoid unnecessary gradients, animations and visual clutter.
+- Maintain readable contrast, visible focus and touch targets.
+- Preserve Studio Display read-only protections.
+- No new external integrations required by this initiative.
+- Exact palette, typography and component choices require
+  design and accessibility acceptance.
+
+### Implementation sequence
+
+1. Audit the current interface and establish design tokens.
+2. Create reusable component and interaction specifications.
+3. Prototype the individual shot camera settings editor.
+4. Review and explicitly approve the visual direction.
+5. Implement approved components in isolated development.
+6. Progressively refine related creator interfaces.
+7. Complete automated, accessibility and physical acceptance.
+8. Obtain separate production deployment approval.
+
+RC.15 remains frozen as the accepted production baseline.
+Roadmap approval does not authorize immediate runtime changes.
 
 ## Accessibility acceptance gate
 
