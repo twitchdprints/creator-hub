@@ -1901,22 +1901,29 @@ function bulkCameraPresetPreview(plan){
                     </summary>
 
                     ${entry.changes.length
-                        ?`<dl class="record-fields">
+                        ?`<dl class="bulk-preset-fields">
                             ${entry.changes.map(change=>`
                                 <div>
                                     <dt>${
                                         esc(labels[change.key]||change.key)
                                     }</dt>
-                                    <dd>
-                                        <span class="muted">${
-                                            esc(change.before.trim()
-                                                ?change.before
-                                                :'Not set')
-                                        }</span>
-                                        <span aria-hidden="true"> → </span>
-                                        <strong>${
-                                            esc(change.after)
-                                        }</strong>
+                                    <dd class="bulk-preset-comparison">
+                                        <div class="bulk-preset-value">
+                                            <span class="bulk-preset-value-label">Before</span>
+                                            <span>${
+                                                esc(change.before.trim()
+                                                    ?change.before
+                                                    :'Not set')
+                                            }</span>
+                                        </div>
+                                        <span class="bulk-preset-arrow"
+                                              aria-hidden="true">→</span>
+                                        <div class="bulk-preset-value">
+                                            <span class="bulk-preset-value-label">After</span>
+                                            <strong>${
+                                                esc(change.after)
+                                            }</strong>
+                                        </div>
                                     </dd>
                                 </div>
                             `).join('')}

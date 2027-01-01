@@ -1934,39 +1934,112 @@ a.cal-project-link:focus-visible{
     }
 }
 
-/* WF-004 — Bulk camera preset preview */
+/* WF-004 — Accessible bulk camera preset preview */
+
 .bulk-preset-preview-list {
-    max-height: 42dvh;
-    overflow: auto;
     margin: 12px 0;
+    min-width: 0;
 }
 
 .bulk-preset-preview-list details {
     border: 1px solid var(--line);
     border-radius: 8px;
-    padding: 10px;
-    margin-bottom: 8px;
+    padding: 0 12px;
+    margin-bottom: 10px;
     min-width: 0;
     overflow-wrap: anywhere;
 }
 
 .bulk-preset-preview-list summary {
     cursor: pointer;
+    min-height: 44px;
+    box-sizing: border-box;
+    padding: 12px 0;
     line-height: 1.5;
-    padding: 4px 0;
+    font-weight: 600;
 }
 
-.bulk-preset-preview-list .record-fields {
-    grid-template-columns: repeat(
-        auto-fit, minmax(min(180px, 100%), 1fr)
-    );
-    margin-top: 10px;
+.bulk-preset-preview-list summary:focus-visible {
+    outline: 3px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: 4px;
 }
 
-.bulk-preset-preview-list dd {
+.bulk-preset-fields {
+    display: grid;
+    grid-template-columns: minmax(0,1fr);
+    gap: 0;
+    margin: 0 0 12px;
+}
+
+.bulk-preset-fields > div {
+    min-width: 0;
+    padding: 10px 0;
+    border-top: 1px solid var(--line);
+}
+
+.bulk-preset-fields dt {
+    font-size: 14px;
+    font-weight: 650;
+    line-height: 1.5;
+    margin: 0 0 6px;
+    color: var(--text);
+}
+
+.bulk-preset-fields dd.bulk-preset-comparison {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) auto minmax(0,1fr);
+    align-items: start;
+    gap: 10px;
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--text);
     overflow-wrap: anywhere;
 }
 
-.bulk-preset-preview-list dd strong {
-    color: var(--accent);
+.bulk-preset-value {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+}
+
+.bulk-preset-value-label {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text);
+}
+
+.bulk-preset-value strong {
+    font-weight: 700;
+    color: var(--text);
+}
+
+.bulk-preset-arrow {
+    align-self: center;
+    color: var(--text);
+}
+
+#project-bulk-preview {
+    min-height: 44px;
+    margin-bottom: 10px;
+}
+
+#project-bulk-preview-result {
+    min-width: 0;
+}
+
+@media (max-width: 600px) {
+    .bulk-preset-preview-list details {
+        padding-inline: 10px;
+    }
+
+    .bulk-preset-fields dd.bulk-preset-comparison {
+        gap: 8px;
+    }
+
+    #project-bulk-preview {
+        width: 100%;
+    }
 }

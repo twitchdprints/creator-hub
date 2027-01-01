@@ -125,6 +125,11 @@ PY
     echo "PASS: $SUITE"
 )
 
+if [ "${1:-}" = "bulk-preset" ]; then
+    run_suite bulk_camera_preset_test.js
+    exit 0
+fi
+
 if [ "${1:-}" = "default-preset" ]; then
     run_suite project_default_preset_test.js
     exit 0
