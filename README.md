@@ -4,10 +4,17 @@ Private development baseline, V3.1.5. A local-first creator production workspace
 
 ## Current accepted release
 
-Unbound v0.3.2-rc.14 is the current accepted private
-production release, introducing project Last Modified sorting,
-equipment archiving and restoration (EQ-001), and the
-new UNBOUND tagline: Create without boundaries.
+UNBOUND v0.3.2-rc.15 is the current accepted private
+production release.
+
+Released December 31, 2026, RC.15 establishes the creator
+workflow foundation through production classification,
+project default camera presets, previewed bulk camera
+assignment and consistent camera settings.
+
+RC.15 retains project Last Modified sorting, equipment
+lifecycle management and the UNBOUND brand identity
+introduced in earlier releases.
 
 Management mode provides the existing editing workflow.
 Studio TV and Studio Tablet provide interactive,
@@ -31,7 +38,8 @@ approval on December 29, 2026. All ten production UI acceptance
 areas passed. Production runtime verification, SQLite integrity
 and workspace preservation at cutover were confirmed.
 An independent production rollback copy was verified on Lenovo.
-RC.14 supersedes RC.13 as the accepted production baseline.
+RC.14 superseded RC.13 and was subsequently superseded
+by RC.15 on December 31, 2026.
 Private Alpha readiness remains a separate quality gate.
 
 Optional browser QA can run in an independent Debian
@@ -41,7 +49,7 @@ browser runner. WSL2 is not a runtime requirement.
 See [browser QA documentation](tests/browser/README.md).
 See [RC.14 release notes](docs/releases/v0.3.2-rc.14.md).
 
-## Current development — RC.15
+## RC.15 — Creator workflow foundation
 
 RC.15 Phase 1A (WF-002) is implemented and Sandbox-accepted
 as of December 31, 2026.
@@ -105,10 +113,31 @@ Historical power warnings remain under monitoring. Replacement
 power supply arrival was not required for the controlled DEV
 deployment after current health checks passed.
 
-RC.14 remains the accepted production release.
-RC.15 production deployment has not been authorized.
+RC.15 was integrated through GitHub PR #27 and deployed
+with explicit approval on December 31, 2026.
 
-See [RC.15 development notes](docs/releases/v0.3.2-rc.15.md).
+Production acceptance passed all 15 inspection areas.
+All nine changed runtime files were verified against the
+merged release. Production workspace revision 347 and its
+original checksum remained unchanged throughout cutover
+and acceptance.
+
+SQLite integrity, service configuration and backup timer
+verification passed. An independent production rollback
+archive was verified on Lenovo.
+
+See [RC.15 release notes](docs/releases/v0.3.2-rc.15.md).
+
+## Approved pre-Alpha design initiative
+
+UI-009 — Visual Identity & UX Refinement is approved for
+the roadmap. Implementation has not started.
+
+The initiative will establish a consistent, accessible,
+cinematic visual design system before progressively
+refining creator-facing interfaces.
+
+RC.15 remains the protected production baseline.
 
 ## Start a fresh sandbox
 
