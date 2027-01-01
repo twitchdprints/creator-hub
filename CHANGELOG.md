@@ -61,13 +61,48 @@
 - Browser acceptance checkpoint: `1d83cab`.
 - Physical Sandbox acceptance remains pending.
 
+### Phase 1C — Bulk camera preset assignment (WF-004)
+
+- Apply saved camera presets to multiple selected shots.
+- Fill missing technical settings by default.
+- Explicitly confirmed replacement of applicable settings.
+- Per-shot Before and After preview required before saving.
+- Preview invalidated when selection, preset or method changes.
+- Empty preset values never erase existing settings.
+- Cancelled, rejected and no-change operations do not save.
+- Shot descriptions, completion, ordering, lighting, movement
+  and duration remain protected.
+- Existing bulk completion and deletion remain available.
+- Checklist tasks, project defaults and unselected shots preserved.
+- Accessible comparison layout without nested preview scrolling.
+
+### Phase 1C validation
+
+- Dedicated engine regression: 24/24.
+- Dedicated preview and integration regression: 20/20.
+- Full automated regression: 464 PASS messages.
+- Seven isolated browser suites passed across validation runs.
+- Desktop and mobile visual acceptance completed.
+- Responsive checks passed at 1440, 1024, 768 and 390px.
+- All 114 sampled text contrast measurements passed.
+- Minimum contrast: Light 6.92:1, Dark 7.36:1, Dim 5.85:1.
+- Enter and Space keyboard activation verified.
+- Visible 3px keyboard focus outline verified.
+- Expansion controls measured at 45px; Preview button at 44px.
+- Original synthetic workspace restored exactly.
+- Zero reported browser runtime errors.
+- Implementation checkpoint: `9cb0eb1`.
+- Browser and accessibility checkpoint: `7c51290`.
+- Physical Sandbox acceptance remains pending.
+
 ### Development status
 
 - Phase 1A Sandbox acceptance complete December 31, 2026.
 - Phase 1B implemented and browser-accepted December 31, 2026.
 - Phase 1B physical Sandbox acceptance deferred.
-- Phase 1C (WF-004): bulk preset assignment, next.
-- Phase 1D (WF-005): camera settings consistency, pending.
+- Phase 1C implemented and browser-accepted December 31, 2026.
+- Phase 1C physical Sandbox acceptance deferred.
+- Phase 1D (WF-005): camera settings consistency, next.
 - RC.14 remains the accepted production release.
 - No RC.15 production deployment authorized.
 

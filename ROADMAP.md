@@ -79,7 +79,20 @@ Physical Sandbox acceptance pending.
 
 ### Phase 1C — WF-004: Bulk preset assignment
 
-Status: Approved, next isolated development workstream.
+Status: Implemented, isolated browser-accepted and scoped
+accessibility validation complete.
+Physical Sandbox acceptance pending.
+
+- Implementation checkpoint: `9cb0eb1`.
+- Browser and accessibility checkpoint: `7c51290`.
+- Dedicated regression: 44/44 tests.
+- Full automated regression: 464 PASS messages.
+- Seven isolated browser suites passed.
+- Desktop and mobile visual acceptance complete.
+- Light, Dark and Dim sampled contrast checks passed.
+- Native Enter and Space activation verified.
+- Accessible Before and After comparisons.
+- Deployment deferred pending DEV power stability.
 
 - Extend existing bulk shot selection and management.
 - Support filling missing technical settings.
@@ -91,7 +104,7 @@ Status: Approved, next isolated development workstream.
 
 ### Phase 1D — WF-005: Camera settings consistency
 
-Status: Approved, pending implementation.
+Status: Approved, next isolated development workstream.
 
 - Align preset application, individual shot editing,
   filming mode and printable production worksheets.
@@ -110,6 +123,30 @@ Status: Approved, pending implementation.
 - Broader onboarding and accessibility validation remain
   required before Private Alpha.
 - Production deployment requires explicit approval.
+
+## Accessibility acceptance gate
+
+Accessibility and readability are release acceptance requirements
+for new and modified UNBOUND interfaces.
+
+- Meaningful labels, clear typography and readable hierarchy.
+- Target at least 4.5:1 contrast for normal text.
+- Important information must not depend exclusively on color.
+- Verify Light, Dark and Dim theme compatibility.
+- Keyboard-operable controls and logical focus navigation.
+- Visible keyboard focus indicators.
+- Target at least 44 CSS pixels for primary touch controls.
+- Natural text wrapping and accessible scrolling.
+- Avoid unnecessary nested scrolling and horizontal clipping.
+- Verify desktop, tablet and mobile responsive layouts.
+- Preserve manual workflow parity and creator autonomy.
+- Record automated measurements, visual inspection and
+  applicable physical device acceptance.
+- Document unresolved accessibility limitations explicitly.
+
+Scoped feature validation does not establish full WCAG compliance.
+Broader screen-reader, keyboard traversal, zoom and physical
+accessibility validation remain required before Private Alpha.
 
 ## Historical roadmap
 

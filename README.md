@@ -64,6 +64,19 @@ shots and individual overrides remain unchanged.
 Physical Sandbox acceptance remains pending while DEV power
 stability is addressed.
 
+RC.15 Phase 1C (WF-004) implementation, isolated browser
+acceptance and scoped accessibility validation are complete.
+
+Bulk camera preset assignment supports filling missing settings
+or explicitly confirmed replacement, with per-shot previews.
+Creative shot information and unselected records are preserved.
+
+Accessible comparisons include explicit Before and After labels,
+keyboard operation, readable contrast across all three themes
+and responsive layouts without nested preview scrolling.
+
+Physical Sandbox acceptance remains pending.
+
 RC.14 remains the accepted production release.
 RC.15 production deployment has not been authorized.
 
