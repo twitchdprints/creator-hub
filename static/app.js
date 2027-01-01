@@ -2787,27 +2787,307 @@ function eventModal(id,date){
 }
 
 function projectBulkTasks(id,kind){
- if(!['shots','checklist'].includes(kind))return;
- const p=state.projects.find(x=>x.id===id);if(!p||!p[kind].length)return;
- const label=kind==='shots'?'shots':'checklist items';
- openModal('Manage '+label,`<p class="muted">Select items to manage. These selection boxes do not change completion status.</p><div class="card-bottom" style="flex-wrap:wrap;gap:8px;margin:10px 0"><button type="button" class="btn ghost small" id="project-bulk-all">Select all</button><button type="button" class="btn ghost small" id="project-bulk-none">Deselect all</button><span class="muted" id="project-bulk-count" role="status"></span></div><div id="project-bulk-list" style="max-height:42vh;overflow:auto">${p[kind].map(t=>`<div class="task"><input type="checkbox" name="bulk-item" value="${esc(t.id)}" id="bulk-${esc(t.id)}"><label for="bulk-${esc(t.id)}">${esc(t.text)}${t.done?' <span class="muted small-text">(Complete)</span>':''}</label></div>`).join('')}</div><div class="form-field" style="margin-top:15px"><label for="project-bulk-action">Action for selected items</label><select id="project-bulk-action" name="bulkAction" required><option value="">Choose an action...</option><option value="complete">Mark complete</option><option value="incomplete">Mark incomplete</option><option value="delete">Delete selected</option></select></div>`,async f=>{
- const ids=new Set(boxes().filter(x=>x.checked).map(x=>x.value));
- if(!ids.size){toast('Select at least one item.',true);return false;}
- if(!['complete','incomplete','delete'].includes(f.bulkAction)){toast('Choose an action.',true);return false;}
- const current=state.projects.find(x=>x.id===id);
- if(!current){toast('Project no longer exists.',true);return false;}
- const count=current[kind].filter(t=>ids.has(t.id)).length;
- if(!count){toast('No selected items remain.',true);return false;}
- if(f.bulkAction==='delete'&&!confirm('Permanently delete '+count+' selected '+label+'? Unselected items will be kept.'))return false;
- return update(s=>{const target=s.projects.find(x=>x.id===id);if(f.bulkAction==='delete')target[kind]=target[kind].filter(t=>!ids.has(t.id));else target[kind].forEach(t=>{if(ids.has(t.id))t.done=f.bulkAction==='complete';});},count+' '+label+' '+(f.bulkAction==='delete'?'removed.':'updated.'));
- });
- const list=$('#project-bulk-list');
- const boxes=()=>Array.from(list.querySelectorAll('input[name="bulk-item"]'));
- const refresh=()=>{$('#project-bulk-count').textContent=boxes().filter(x=>x.checked).length+' of '+boxes().length+' selected';};
- const select=checked=>{boxes().forEach(x=>x.checked=checked);refresh();};
- $('#project-bulk-all').onclick=()=>select(true);
- $('#project-bulk-none').onclick=()=>select(false);
- list.addEventListener('change',refresh);refresh();
+    if(!['shots','checklist'].includes(kind))return;
+
+    const p=state.projects.find(x=>x.id===id);
+
+    if(!p||projectIsArchived(p)||!p[kind].length)return;
+
+    const label=kind==='shots'?'shots':'checklist items';
+
+    let preview=null;
+
+    const presets=(state.presets||[]).filter(
+        item=>projectPresetSnapshot(item)
+    );
+
+    openModal('Manage '+label,`
+        <p class="muted">
+            Select items to manage. These selection boxes
+            do not change completion status.
+        </p>
+
+        <div class="card-bottom"
+             style="flex-wrap:wrap;gap:8px;margin:10px 0">
+            <button type="button" class="btn ghost small"
+                    id="project-bulk-all">Select all</button>
+            <button type="button" class="btn ghost small"
+                    id="project-bulk-none">Deselect all</button>
+            <span class="muted" id="project-bulk-count"
+                  role="status"></span>
+        </div>
+
+        <div id="project-bulk-list"
+             style="max-height:42vh;overflow:auto">
+            ${p[kind].map(t=>`
+                <div class="task">
+                    <input type="checkbox" name="bulk-item"
+                           value="${esc(t.id)}"
+                           id="bulk-${esc(t.id)}">
+                    <label for="bulk-${esc(t.id)}">
+                        ${esc(t.text)}
+                        ${t.done
+                            ?' <span class="muted small-text">(Complete)</span>'
+                            :''}
+                    </label>
+                </div>
+            `).join('')}
+        </div>
+
+        <div class="form-field" style="margin-top:15px">
+            <label for="project-bulk-action">
+                Action for selected items
+            </label>
+            <select id="project-bulk-action"
+                    name="bulkAction" required>
+                <option value="">Choose an action...</option>
+                <option value="complete">Mark complete</option>
+                <option value="incomplete">Mark incomplete</option>
+                <option value="delete">Delete selected</option>
+                ${kind==='shots'
+                    ?'<option value="preset">Apply camera preset</option>'
+                    :''}
+            </select>
+        </div>
+
+        ${kind==='shots'?`
+            <div id="project-bulk-preset-tools" hidden>
+                <div class="form-field">
+                    <label for="project-bulk-preset">
+                        Camera preset
+                    </label>
+                    <select id="project-bulk-preset"
+                            name="bulkPreset">
+                        <option value="">Choose preset...</option>
+                        ${presets.map(item=>`
+                            <option value="${esc(item.id)}">
+                                ${esc(item.name)} —
+                                ${esc(item.camera)}
+                            </option>
+                        `).join('')}
+                    </select>
+                </div>
+
+                ${!presets.length
+                    ?'<p class="muted">No usable camera presets. Add one in the preset library first.</p>'
+                    :''}
+
+                <div class="form-field">
+                    <label for="project-bulk-mode">
+                        Application method
+                    </label>
+                    <select id="project-bulk-mode"
+                            name="bulkMode">
+                        <option value="fill">
+                            Fill missing settings only
+                        </option>
+                        <option value="replace">
+                            Replace matching technical settings
+                        </option>
+                    </select>
+                </div>
+
+                <p class="muted small-text">
+                    Empty preset settings never erase existing
+                    values. Existing creative shot information
+                    remains protected.
+                </p>
+
+                <button type="button" class="btn ghost"
+                        id="project-bulk-preview">
+                    Preview changes
+                </button>
+
+                <div id="project-bulk-preview-result"
+                     aria-live="polite"></div>
+            </div>
+        `:''}
+    `,async f=>{
+        const ids=selectedIds();
+
+        if(!ids.length){
+            toast('Select at least one item.',true);
+            return false;
+        }
+
+        const current=state.projects.find(x=>x.id===id);
+
+        if(!current||projectIsArchived(current)){
+            toast('Choose an active project.',true);
+            return false;
+        }
+
+        if(f.bulkAction==='preset'&&kind==='shots'){
+            const preset=(state.presets||[]).find(
+                item=>item.id===f.bulkPreset
+            );
+
+            const fresh=bulkCameraPresetPlan(
+                current,ids,preset,f.bulkMode
+            );
+
+            if(!preview||!fresh.ok||
+                JSON.stringify(preview)!==JSON.stringify(fresh)){
+                invalidatePreview();
+                toast(
+                    'Preview the current changes before saving.',
+                    true
+                );
+                return false;
+            }
+
+            if(!fresh.changeCount){
+                toast('Nothing needs to be updated.',true);
+                return false;
+            }
+
+            const method=fresh.mode==='fill'
+                ?'Fill missing settings'
+                :'Replace matching technical settings';
+
+            if(!confirm(
+                method+' for '+fresh.affectedCount+
+                ' selected shots? '+fresh.changeCount+
+                ' setting changes will be saved.'
+            )){
+                return false;
+            }
+
+            const candidate=copy(current);
+
+            if(!bulkCameraPresetApply(candidate,fresh)){
+                invalidatePreview();
+                toast('Preview is no longer valid.',true);
+                return false;
+            }
+
+            return update(s=>{
+                const target=s.projects.find(x=>x.id===id);
+                target.shots=candidate.shots;
+            },fresh.affectedCount+' shots updated.');
+        }
+
+        if(!['complete','incomplete','delete']
+            .includes(f.bulkAction)){
+            toast('Choose an action.',true);
+            return false;
+        }
+
+        const selected=new Set(ids);
+
+        const count=current[kind].filter(
+            t=>selected.has(t.id)
+        ).length;
+
+        if(!count){
+            toast('No selected items remain.',true);
+            return false;
+        }
+
+        if(f.bulkAction==='delete'&&!confirm(
+            'Permanently delete '+count+' selected '+label+
+            '? Unselected items will be kept.'
+        ))return false;
+
+        return update(s=>{
+            const target=s.projects.find(x=>x.id===id);
+
+            if(f.bulkAction==='delete'){
+                target[kind]=target[kind].filter(
+                    t=>!selected.has(t.id)
+                );
+            }else{
+                target[kind].forEach(t=>{
+                    if(selected.has(t.id))
+                        t.done=f.bulkAction==='complete';
+                });
+            }
+        },count+' '+label+' '+(
+            f.bulkAction==='delete'?'removed.':'updated.'
+        ));
+    });
+
+    const list=$('#project-bulk-list');
+
+    const boxes=()=>Array.from(
+        list.querySelectorAll('input[name="bulk-item"]')
+    );
+
+    const selectedIds=()=>boxes()
+        .filter(x=>x.checked)
+        .map(x=>x.value);
+
+    const invalidatePreview=()=>{
+        preview=null;
+
+        const result=$('#project-bulk-preview-result');
+
+        if(result)result.innerHTML='';
+    };
+
+    const refresh=()=>{
+        $('#project-bulk-count').textContent=
+            selectedIds().length+' of '+boxes().length+
+            ' selected';
+
+        invalidatePreview();
+    };
+
+    const select=checked=>{
+        boxes().forEach(x=>x.checked=checked);
+        refresh();
+    };
+
+    $('#project-bulk-all').onclick=()=>select(true);
+    $('#project-bulk-none').onclick=()=>select(false);
+
+    list.addEventListener('change',refresh);
+
+    if(kind==='shots'){
+        const action=$('#project-bulk-action');
+        const tools=$('#project-bulk-preset-tools');
+        const presetSelect=$('#project-bulk-preset');
+        const modeSelect=$('#project-bulk-mode');
+
+        action.addEventListener('change',()=>{
+            tools.hidden=action.value!=='preset';
+            invalidatePreview();
+        });
+
+        presetSelect.addEventListener(
+            'change',invalidatePreview
+        );
+
+        modeSelect.addEventListener(
+            'change',invalidatePreview
+        );
+
+        $('#project-bulk-preview').onclick=()=>{
+            if(saving)return;
+
+            const current=state.projects.find(
+                item=>item.id===id
+            );
+
+            const preset=(state.presets||[]).find(
+                item=>item.id===presetSelect.value
+            );
+
+            const plan=bulkCameraPresetPlan(
+                current,
+                selectedIds(),
+                preset,
+                modeSelect.value
+            );
+
+            preview=plan.ok?plan:null;
+
+            $('#project-bulk-preview-result').innerHTML=
+                bulkCameraPresetPreview(plan);
+        };
+    }
+
+    refresh();
 }
 function taskEdit(id,kind,tid){const p=state.projects.find(x=>x.id===id),t=p?.[kind]?.find(x=>x.id===tid);if(!t)return;if(kind==='shots'){ai33EditShot(p,t);return;}openModal('Edit task',field('Task','text',t.text,'text',true),f=>f.text.trim()?update(s=>{s.projects.find(x=>x.id===id)[kind].find(x=>x.id===tid).text=f.text.trim();},'Task updated.'):false);}
 const starter=['Charge camera batteries','Format / prepare memory cards','Check audio and lighting','Confirm exposure and white balance','Capture required B-roll','Back up footage'];

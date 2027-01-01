@@ -98,3 +98,8 @@ node tests/test_production_classification_ui.js
 PYTHONPATH=. python3 tests/test_project_default_preset.py
 
 node tests/test_project_default_preset_ui.js
+
+# WF-004 — Bulk camera preset assignment
+node tests/test_bulk_camera_preset.js
+
+node tests/test_bulk_camera_preset_ui.js

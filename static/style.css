@@ -1933,3 +1933,40 @@ a.cal-project-link:focus-visible{
         white-space: normal;
     }
 }
+
+/* WF-004 — Bulk camera preset preview */
+.bulk-preset-preview-list {
+    max-height: 42dvh;
+    overflow: auto;
+    margin: 12px 0;
+}
+
+.bulk-preset-preview-list details {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 10px;
+    margin-bottom: 8px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.bulk-preset-preview-list summary {
+    cursor: pointer;
+    line-height: 1.5;
+    padding: 4px 0;
+}
+
+.bulk-preset-preview-list .record-fields {
+    grid-template-columns: repeat(
+        auto-fit, minmax(min(180px, 100%), 1fr)
+    );
+    margin-top: 10px;
+}
+
+.bulk-preset-preview-list dd {
+    overflow-wrap: anywhere;
+}
+
+.bulk-preset-preview-list dd strong {
+    color: var(--accent);
+}

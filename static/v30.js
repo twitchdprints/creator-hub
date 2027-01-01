@@ -1731,6 +1731,214 @@ function projectPresetSnapshot(preset){
     };
 }
 
+// WF-004 — Non-destructive bulk camera preset planning.
+function bulkCameraPresetPlan(project,ids,preset,mode){
+    if(
+        !project ||
+        projectIsArchived(project) ||
+        !Array.isArray(project.shots) ||
+        !Array.isArray(ids) ||
+        !ids.length ||
+        !['fill','replace'].includes(mode)
+    ){
+        return {ok:false,error:'Choose valid shots and an application method.'};
+    }
+
+    const snapshot=projectPresetSnapshot(preset);
+
+    if(!snapshot){
+        return {ok:false,error:'Choose a valid camera preset.'};
+    }
+
+    const selected=new Set(ids);
+    const shots=project.shots.filter(
+        shot=>selected.has(shot.id)
+    );
+
+    if(shots.length!==selected.size){
+        return {
+            ok:false,
+            error:'Shot selection changed. Reopen bulk management.'
+        };
+    }
+
+    const entries=shots.map(shot=>{
+        const camera=shot.camera||{};
+        const changes=[];
+
+        for(const [key,value] of Object.entries(snapshot.settings)){
+            const previous=camera[key]||'';
+
+            if(mode==='fill'&&previous.trim()){
+                continue;
+            }
+
+            if(previous===value){
+                continue;
+            }
+
+            changes.push({
+                key,
+                before:previous,
+                after:value
+            });
+        }
+
+        return {
+            id:shot.id,
+            text:shot.text,
+            changes
+        };
+    });
+
+    return {
+        ok:true,
+        projectId:project.id,
+        presetId:snapshot.presetId,
+        presetName:snapshot.settings.preset,
+        mode,
+        entries,
+        selectedCount:entries.length,
+        affectedCount:entries.filter(
+            entry=>entry.changes.length
+        ).length,
+        changeCount:entries.reduce(
+            (sum,entry)=>sum+entry.changes.length,0
+        )
+    };
+}
+
+function bulkCameraPresetApply(project,plan){
+    if(
+        !plan?.ok ||
+        !project ||
+        projectIsArchived(project) ||
+        project.id!==plan.projectId ||
+        !Array.isArray(project.shots) ||
+        !plan.changeCount
+    ){
+        return false;
+    }
+
+    const entries=new Map(
+        plan.entries.map(entry=>[entry.id,entry])
+    );
+
+    // Verify the entire plan before changing any shot.
+    for(const entry of entries.values()){
+        const shot=project.shots.find(
+            item=>item.id===entry.id
+        );
+
+        if(!shot||shot.text!==entry.text){
+            return false;
+        }
+
+        for(const change of entry.changes){
+            if((shot.camera?.[change.key]||'')!==change.before){
+                return false;
+            }
+        }
+    }
+
+    // Only modify fields explicitly included in the plan.
+    for(const shot of project.shots){
+        const entry=entries.get(shot.id);
+
+        if(!entry?.changes.length){
+            continue;
+        }
+
+        shot.camera={...(shot.camera||{})};
+
+        for(const change of entry.changes){
+            shot.camera[change.key]=change.after;
+        }
+    }
+
+    return true;
+}
+
+// WF-004 — Render the exact proposed settings changes.
+function bulkCameraPresetPreview(plan){
+    if(!plan?.ok){
+        return `<p class="muted">${
+            esc(plan?.error||'Choose shots and a camera preset.')
+        }</p>`;
+    }
+
+    const labels=Object.fromEntries(ai33Fields);
+
+    const method=plan.mode==='fill'
+        ?'Fill missing settings only'
+        :'Replace matching technical settings';
+
+    return `<section class="panel">
+        <h3>Preview changes</h3>
+
+        <p>${esc(plan.presetName)}</p>
+
+        <p class="muted small-text">${esc(method)}</p>
+
+        <p>
+            <strong>${plan.affectedCount}</strong>
+            of ${plan.selectedCount} selected shots affected
+            · ${plan.changeCount} setting changes
+        </p>
+
+        ${plan.mode==='replace'&&plan.changeCount
+            ?`<p class="notice">
+                Existing matching technical settings may
+                be replaced. Review every change before applying.
+            </p>`:''}
+
+        <div class="bulk-preset-preview-list">
+            ${plan.entries.map(entry=>`
+                <details ${entry.changes.length?'open':''}>
+                    <summary>
+                        ${esc(entry.text)}
+                        · ${entry.changes.length} changes
+                    </summary>
+
+                    ${entry.changes.length
+                        ?`<dl class="record-fields">
+                            ${entry.changes.map(change=>`
+                                <div>
+                                    <dt>${
+                                        esc(labels[change.key]||change.key)
+                                    }</dt>
+                                    <dd>
+                                        <span class="muted">${
+                                            esc(change.before.trim()
+                                                ?change.before
+                                                :'Not set')
+                                        }</span>
+                                        <span aria-hidden="true"> → </span>
+                                        <strong>${
+                                            esc(change.after)
+                                        }</strong>
+                                    </dd>
+                                </div>
+                            `).join('')}
+                        </dl>`
+                        :'<p class="muted">No changes needed.</p>'
+                    }
+                </details>
+            `).join('')}
+        </div>
+
+        <p class="muted small-text">
+            Shot descriptions, lighting, movement, duration,
+            completion status and ordering remain unchanged.
+        </p>
+
+        ${!plan.changeCount
+            ?'<p class="muted">Nothing needs to be updated.</p>'
+            :''
+        }
+    </section>`;
+}
+
 function ai35Serialize(t){if(!t.camera)return t.text.replace(/\|/g,' / ');return [t.text,...ai33Fields.map(([k])=>t.camera[k]||'')].map(x=>String(x).replace(/\|/g,' / ').replace(/[\r\n]+/g,' ')).join(' | ');}
 function ai35Marked(source){const cards=ai33Block(source,'SHOTCARDS');if(cards.length)return cards;return ai35Table(source);}
 function ai35Table(source,onRow=null){const lines=ai31Lines(source),out=[];let shotSection=false;
