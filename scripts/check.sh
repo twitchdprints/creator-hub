@@ -52,6 +52,8 @@ PYTHONPATH=. python3 tests/test_workstation_activity.py
 node tests/test_workstation_activity_ui.js
 
 PYTHONPATH=. python3 tests/test_ai_response_diagnostics.py
+PYTHONPATH=. python3 tests/test_ai_request_capacity.py
+PYTHONPATH=. python3 tests/test_ai_continuation.py
 node tests/test_ai_response_diagnostics_ui.js
 
 node tests/test_project_destinations_ui.js
@@ -70,6 +72,7 @@ node tests/test_review_save_integration_ui.js
 
 node tests/test_plan_import_resilience.js
 node tests/test_structured_checklist_import.js
+node tests/test_structured_response_recovery.js
 
 PYTHONPATH=. python3 tests/test_studio_permissions.py
 

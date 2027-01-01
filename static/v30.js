@@ -64,6 +64,127 @@ function ai32NormalizeMarkers(source, omitFences = false) {
     return result.join('\n');
 }
 
+// RC.16: propose marker-only recovery without modifying
+// the original response or weakening the import guard.
+function ai32RecoverStructure(source, providerReason = null) {
+    const original = String(source || '');
+
+    const blocked = reason => ({
+        status: 'blocked',
+        reason,
+        original,
+        draft: null,
+        repairs: []
+    });
+
+    if (providerReason ||
+        /^[ \t]*\[Response reached output limit\.\][ \t\r]*$/im.test(original)) {
+        return blocked('provider_interrupted');
+    }
+
+    if (!ai32Incomplete(original)) {
+        return {
+            status: 'unchanged',
+            reason: null,
+            original,
+            draft: original,
+            repairs: []
+        };
+    }
+
+    // Recovery deliberately excludes fenced examples and
+    // ambiguous inline marker placement.
+    const lines = original.split(/\r?\n/);
+    const result = [];
+    const repairs = [];
+    const seen = new Set();
+
+    const markerPattern =
+        /^\[\[(TITLE|DESCRIPTION|SHOTS|SHOTCARDS|CHECKLIST|CALENDAR|END)\]\]$/i;
+
+    let active = '';
+    let bodyCount = 0;
+
+    for (let i = 0; i < lines.length; i++) {
+        const raw = lines[i];
+        const line = raw.trim();
+
+        if (/^(`{3,}|~{3,})/.test(line))
+            return blocked('ambiguous_fence');
+
+        const marker = line.match(markerPattern);
+
+        if (!marker) {
+            if (/\[\[(?:TITLE|DESCRIPTION|SHOTS|SHOTCARDS|CHECKLIST|CALENDAR|END)\]\]/i.test(line))
+                return blocked('ambiguous_marker');
+
+            if (active && line) bodyCount++;
+
+            result.push(raw);
+            continue;
+        }
+
+        const name = marker[1].toUpperCase();
+
+        if (name === 'END') {
+            if (!active)
+                return blocked('unexpected_end');
+
+            active = '';
+            bodyCount = 0;
+            result.push(raw);
+            continue;
+        }
+
+        if (seen.has(name))
+            return blocked('repeated_section');
+
+        if (
+            (name === 'SHOTS' && seen.has('SHOTCARDS')) ||
+            (name === 'SHOTCARDS' && seen.has('SHOTS'))
+        ) {
+            return blocked('ambiguous_shot_sections');
+        }
+
+        if (active) {
+            if (!bodyCount)
+                return blocked('empty_unclosed_section');
+
+            repairs.push({
+                section: active,
+                beforeLine: i + 1
+            });
+
+            result.push('[[END]]');
+        }
+
+        seen.add(name);
+        active = name;
+        bodyCount = 0;
+        result.push(raw);
+    }
+
+    // Never manufacture a closing marker at response end.
+    if (active)
+        return blocked('unfinished_final_section');
+
+    if (!repairs.length)
+        return blocked('unrecoverable_structure');
+
+    const draft = result.join('\n');
+
+    if (ai32Incomplete(draft))
+        return blocked('validation_failed');
+
+    return {
+        status: 'recoverable',
+        reason: 'missing_intermediate_closures',
+        original,
+        draft,
+        repairs
+    };
+}
+
 function ai32CleanAnswer(source) {
   return String(source || '').split(/\r?\n/)
     .filter(line => !/^\[Response reached output limit\.\]$/i.test(line.trim()))
@@ -86,12 +207,95 @@ function ai32IncompleteReason(reason) {
   }
 }
 
+// RC.16: distinguish provider interruptions from
+// locally detected structured formatting problems.
+function ai32ResponseDiagnostic(turn) {
+    const answer = String(turn?.answer || '');
+    const reason = turn?.incompleteReason;
+
+    if (reason) {
+        return {
+            kind: 'provider',
+            message: ai32IncompleteReason(reason),
+            guidance:
+                'Continue the conversation before importing.'
+        };
+    }
+
+    if (!ai32Incomplete(answer))
+        return null;
+
+    if (/^[ \t]*\[Response reached output limit\.\][ \t\r]*$/im.test(answer)) {
+        return {
+            kind: 'legacy',
+            message: ai32IncompleteReason(),
+            guidance:
+                'Continue the conversation before importing.'
+        };
+    }
+
+    const result = ai32RecoverStructure(answer);
+
+    if (result.status === 'recoverable') {
+        const validated = ai36ValidateRecovery(answer);
+
+        if (validated.status === 'recoverable') {
+            return {
+                kind: 'recoverable',
+                message: 'Recoverable formatting issue.',
+                guidance:
+                    'Missing section closures can be recovered locally. Review required before importing.'
+            };
+        }
+
+        return {
+            kind: 'invalid_content',
+            message:
+                'Formatting issue with invalid production content.',
+            guidance:
+                'Request corrected production content before importing.'
+        };
+    }
+
+    if (result.reason === 'unfinished_final_section') {
+        return {
+            kind: 'unfinished',
+            message:
+                'Structured response has an unfinished final section.',
+            guidance:
+                'Continue the conversation before importing.'
+        };
+    }
+
+    return {
+        kind: 'invalid_structure',
+        message:
+            'Structured response formatting is incomplete or ambiguous.',
+        guidance:
+            'Request a corrected response before importing.'
+    };
+}
+
 function ai32ExportAnswer(turn) {
-  if (!ai32Incomplete(turn.answer)) return turn.answer;
-  return ai32CleanAnswer(turn.answer)
-    + '\n\nDiagnostic: ' + ai32IncompleteReason(turn.incompleteReason)
-    + '\n\nLegacy import-safety marker (not a diagnosis):'
-    + '\n[Response reached output limit.]';
+    const answer = String(turn?.answer || '');
+    const diagnostic = ai32ResponseDiagnostic(turn);
+
+    if (!diagnostic)
+        return answer;
+
+    if (
+        diagnostic.kind === 'provider' ||
+        diagnostic.kind === 'legacy'
+    ) {
+        return ai32CleanAnswer(answer)
+            + '\n\nDiagnostic: ' + diagnostic.message
+            + '\n[Response reached output limit.]';
+    }
+
+    return answer
+        + '\n\nDiagnostic: ' + diagnostic.message
+        + '\n' + diagnostic.guidance
+        + '\nOriginal structured response preserved.';
 }
 
 function ai32ImportWarning() {
@@ -292,7 +496,7 @@ function ai32Current(){return ai32Chats().find(c=>c.id===ai32Id);}
 function ai32Turns(c){try{return JSON.parse(c?.turns||'[]');}catch{return [];}}
 function ai32Sync(){if(ai32Unsaved)return;const c=ai32Current();aiHistory=ai32Turns(c);aiLast=aiHistory.at(-1)?.answer||'';}
 function ai32Options(){const q=ai32Search.trim().toLowerCase();const cs=ai32Chats().slice().sort((a,b)=>b.updated.localeCompare(a.updated));return '<option value="" '+(!ai32Id?'selected':'')+'>New conversation</option>'+cs.filter(c=>c.id===ai32Id||!q||(c.title+' '+c.turns).toLowerCase().includes(q)).map(c=>`<option value="${esc(c.id)}" ${c.id===ai32Id?'selected':''}>${esc(c.title)}</option>`).join('');}
-function ai32Toolbar(){return `<details id="ai-history-panel" class="panel ai32-history ai-secondary-panel" ${aiHistoryPanelOpen?'open':''}><summary>Saved conversations</summary><div class="ai-secondary-body"><div class="panel-head ai-history-actions"><button type="button" class="btn primary small" id="ai32-new" ${aiBusy?'disabled':''}>+ New chat</button></div><div class="ai32-controls"><input id="ai32-search" aria-label="Search conversations" placeholder="Search titles or messages…" value="${esc(ai32Search)}"><select id="ai32-choose" aria-label="Choose conversation" ${aiBusy?'disabled':''}>${ai32Options()}</select></div><div class="card-bottom"><button type="button" class="btn ghost small" id="ai32-rename" ${!ai32Current()||aiBusy?'disabled':''}>Rename</button><button type="button" class="btn ghost small" id="ai32-export" ${!aiHistory.length||aiBusy?'disabled':''}>Export Markdown</button><button type="button" class="btn danger small" id="ai32-delete" ${!ai32Current()||aiBusy?'disabled':''}>Delete chat</button></div><p class="muted small-text">${(state.ai_chats||[]).length}/60 total conversations · up to 40 turns per chat. Chats are saved in the workspace and its backups. The last four turns may be sent with consent when asking follow-up questions.${ai32Unsaved?' Latest response was NOT saved: export or save as report before refreshing.':''}</p></div></details>`;}
+function ai32Toolbar(){return `<details id="ai-history-panel" class="panel ai32-history ai-secondary-panel" ${aiHistoryPanelOpen?'open':''}><summary>Saved conversations</summary><div class="ai-secondary-body"><div class="panel-head ai-history-actions"><button type="button" class="btn primary small" id="ai32-new" ${aiBusy?'disabled':''}>+ New chat</button></div><div class="ai32-controls"><input id="ai32-search" aria-label="Search conversations" placeholder="Search titles or messages…" value="${esc(ai32Search)}"><select id="ai32-choose" aria-label="Choose conversation" ${aiBusy?'disabled':''}>${ai32Options()}</select></div><div class="card-bottom"><button type="button" class="btn ghost small" id="ai32-rename" ${!ai32Current()||aiBusy?'disabled':''}>Rename</button><button type="button" class="btn ghost small" id="ai32-export" ${!aiHistory.length||aiBusy?'disabled':''}>Export Markdown</button><button type="button" class="btn danger small" id="ai32-delete" ${!ai32Current()||aiBusy?'disabled':''}>Delete chat</button></div><p class="muted small-text">${(state.ai_chats||[]).length}/60 total conversations · up to 40 turns per chat. Chats are saved in the workspace and its backups. Bounded excerpts from the last four turns may be sent with consent when asking follow-up questions. The most recent answer receives additional context capacity.${ai32Unsaved?' Latest response was NOT saved: export or save as report before refreshing.':''}</p></div></details>`;}
 function ai32Select(id){if(aiBusy)return;if(ai32Unsaved&&!confirm('This response is not saved. Discard the unsaved conversation view?')){render();return;}ai32Id=id;ai32Draft='';ai32Unsaved=false;aiQuestion='';aiExperiment='';aiNotes=false;ai32Sync();render();}
 function ai32Rename(){const c=ai32Current();if(!c||aiBusy)return;openModal('Rename conversation',field('Title','title',c.title,'text',true),async f=>{const title=f.title.trim();if(!title||title.length>160){toast('Use a title of 1–160 characters.',true);return false;}return update(s=>{const t=s.ai_chats.find(x=>x.id===c.id);if(t)t.title=title;},'Conversation renamed.');});}
 function ai32Export(){if(!aiHistory.length)return;const c=ai32Current(),title=c?.title||'Unbound AI conversation';const text='# '+title+'\n\n'+aiHistory.map(h=>'## You — '+(aiModes[h.mode]||h.mode)+'\n\n'+h.question+'\n\n## Creator assistant\n\n'+ai32ExportAnswer(h)).join('\n\n---\n\n');const url=URL.createObjectURL(new Blob([text],{type:'text/markdown;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download=(title.replace(/[^a-zA-Z0-9_-]+/g,'-').slice(0,80)||'creator-chat')+'.md';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
@@ -321,12 +525,21 @@ function ai32ConversationMarkup(){
 
     return turns.map(({h,i})=>{
         const latest=i===aiHistory.length-1;
+        const diagnostic=ai32ResponseDiagnostic(h);
+
+        if(
+            diagnostic?.kind==='recoverable' &&
+            !latest
+        ){
+            diagnostic.guidance=
+                'Formatting may be recoverable, but recovery review is currently available only for the latest response.';
+        }
         const content=`<strong>You · ${esc(aiModes[h.mode]||h.mode)}</strong>
             <p>${esc(h.question)}</p>
             <strong class="ai-accent">Creator's Assistant</strong>
             <div class="ai-answer ai31-formatted">
                 ${ai31Markdown(ai32CleanAnswer(h.answer))}
-                ${ai32Incomplete(h.answer)?'<p class="muted" role="status">'+esc(ai32IncompleteReason(h.incompleteReason))+' Continue the conversation before importing.</p>':''}
+                ${diagnostic?'<p class="muted" role="status">'+esc(diagnostic.message)+' '+esc(diagnostic.guidance)+'</p>':''}
             </div>`;
 
         return latest
@@ -453,6 +666,7 @@ function aiPage(inProject=false){ai32Sync();return aiProjectBanner(inProject)+(i
     </div>
 </div>
 <form id="ai-form"><details id="ai-request-config" class="ai-request-config" ${aiComposerConfigOpen?'open':''}><summary>Request configuration</summary><div class="ai-request-config-body"><button type="button" class="btn ghost small" id="ai31-profile-edit">Creator profile</button><div class="form-field"><label for="ai-mode">Assistant mode</label><select id="ai-mode">${Object.entries(aiModes).map(([k,v])=>`<option value="${k}" ${k===aiMode?'selected':''}>${v}</option>`).join('')}</select></div>${ai33Workload()}<label><input type="checkbox" id="ai-workspace" ${aiWorkspace?'checked':''}> ${aiProjectScope?'Include selected project and its shots and checklist':'Include limited workspace summary'}</label><p class="muted small-text">${aiProjectScope?'Shares the selected project only, including bounded shot and checklist details.':'Project titles, gear, presets, scheduling, print and A/B test summaries, public analytics, Studio goals and backup statuses.'} No API keys, original footage or file paths.</p><label><input type="checkbox" id="ai31-profile-share" ${state.ai_profile.length?'':'disabled'}> Include saved creator profile</label><p class="muted small-text">Optional. Edit your profile above; it is not sent unless you select this box.</p><label><input type="checkbox" id="ai-notes" ${aiNotes?'checked':''}> Also include project descriptions and notes</label>${aiProjectScope?'':`<div class="form-field"><label for="ai-experiment">A/B test images (thumbnail mode only; optional)</label><select id="ai-experiment"><option value="">Do not send images</option>${state.experiments.map(x=>`<option value="${esc(x.id)}" ${x.id===aiExperiment?'selected':''}>${esc(x.name)}</option>`).join('')}</select></div>`}</div></details><div id="ai-conversation" class="ai-conversation" tabindex="0" role="region" aria-label="Conversation history">${ai32ConversationMarkup()}</div>${aiLast?`<div class="ai-response-actions">
+    ${ai36RecoveryActionMarkup()}
     <p class="small-text"><strong>Import into your project</strong></p>
     <div class="card-bottom">
         <button type="button" class="btn primary" id="ai-approve">Review &amp; Import Tasks</button>
@@ -465,7 +679,7 @@ function aiPage(inProject=false){ai32Sync();return aiProjectBanner(inProject)+(i
         <button type="button" class="btn ghost" id="ai-save-report">Save as Report</button>
     </div>
 </div>`:''}
-<div class="ai-composer"><div class="form-field"><label for="ai-question">Your request</label><textarea id="ai-question" maxlength="3000" rows="3" aria-describedby="ai-question-count" required placeholder="${aiHistory.length?'Continue the conversation…':'What should I film next?'}">${esc(aiQuestion)}</textarea></div><p id="ai-question-count" class="muted small-text">${aiQuestion.length} / 3000 characters</p><label><input type="checkbox" id="ai-consent" required> I agree to send this request, recent conversation and selected data to OpenAI.</label><div class="card-bottom"><button class="btn primary" type="submit" ${aiBusy?'disabled':''}>${aiBusy?'Generating…':'Send'}</button><button class="btn ghost" type="button" id="ai-clear" ${aiBusy?'disabled':''}>New chat</button></div><p id="ai-result" role="status" class="muted"></p></div></form></section></div><section class="panel"><div class="panel-head"><h2>Saved creator reports</h2><div><button class="btn ghost small" type="button" id="ai33-empty">New production plan</button> <button class="btn ghost small" type="button" id="ai-import-paste">Import pasted tasks</button></div></div><p class="muted">Saved reports are included in workspace backups. Weekly reports are generated only if explicitly enabled during setup.</p>${state.ai_reports.slice().reverse().map(r=>`<article class="ai-turn"><div class="panel-head"><h3>${esc(r.title)}</h3><button class="btn danger small" data-ai-delete="${esc(r.id)}">Delete</button></div><p class="muted">${esc(r.date.slice(0,10))}</p><details><summary>Read report</summary><div class="ai-answer ai31-formatted">${ai31Markdown(r.text)}</div></details></article>`).join('')||'<p class="muted">No saved reports yet.</p>'}</section>`;}
+<div class="ai-composer"><div class="form-field"><label for="ai-question">Your request</label><textarea id="ai-question" maxlength="4000" rows="3" aria-describedby="ai-question-count" required placeholder="${aiHistory.length?'Continue the conversation…':'What should I film next?'}">${esc(aiQuestion)}</textarea></div><p id="ai-question-count" class="muted small-text">${aiQuestion.length} / 4000 characters</p><label><input type="checkbox" id="ai-consent" required> I agree to send this request, recent conversation and selected data to OpenAI.</label><div class="card-bottom"><button class="btn primary" type="submit" ${aiBusy?'disabled':''}>${aiBusy?'Generating…':'Send'}</button><button class="btn ghost" type="button" id="ai-clear" ${aiBusy?'disabled':''}>New chat</button></div><p id="ai-result" role="status" class="muted"></p></div></form></section></div><section class="panel"><div class="panel-head"><h2>Saved creator reports</h2><div><button class="btn ghost small" type="button" id="ai33-empty">New production plan</button> <button class="btn ghost small" type="button" id="ai-import-paste">Import pasted tasks</button></div></div><p class="muted">Saved reports are included in workspace backups. Weekly reports are generated only if explicitly enabled during setup.</p>${state.ai_reports.slice().reverse().map(r=>`<article class="ai-turn"><div class="panel-head"><h3>${esc(r.title)}</h3><button class="btn danger small" data-ai-delete="${esc(r.id)}">Delete</button></div><p class="muted">${esc(r.date.slice(0,10))}</p><details><summary>Read report</summary><div class="ai-answer ai31-formatted">${ai31Markdown(r.text)}</div></details></article>`).join('')||'<p class="muted">No saved reports yet.</p>'}</section>`;}
 async function aiStatus(){const el=$('#ai-status');if(!el)return;try{const r=await fetch('/api/ai/status');const x=await r.json();if(!r.ok)throw Error(x.error||'Status unavailable');el.textContent=(x.configured?'Key configured':'API key not configured. Run setup-ai.py on your Pi.')+' · '+x.model+' · '+x.dailyUsed+'/'+x.dailyLimit+' requests today · '+x.monthlyUsed+'/'+x.monthlyLimit+' this month · '+x.monthlyInputTokens.toLocaleString()+' input / '+x.monthlyOutputTokens.toLocaleString()+' output tokens reported this month · Weekly report '+(x.weekly?'enabled':'off')+'. '+x.message;ai32Costs(x);if(x.simulation){el.textContent='SIMULATED AI — local fixed test fixtures. No OpenAI calls, no API credits. Weekly reports off.';const cost=$('#ai32-cost');if(cost)cost.textContent='Simulation is excluded from API usage and spending.';const consent=$('#ai-consent');if(consent?.parentElement?.lastChild)consent.parentElement.lastChild.textContent=' I agree to run a local simulated request (no data sent to OpenAI).';}}catch(e){el.textContent=e.message;}}
 function aiReset(){ai33Level='flexible';ai32Id='';ai32Draft='';ai32Search='';ai32Unsaved=false;ai32Status=null;aiHistory=[];aiLast='';aiQuestion='';aiExperiment='';aiNotes=false;}
 function aiApprovalLines(source){return source.split(/\r?\n/).map(x=>x.trim()).filter(x=>x&&!/^[-*_]{3,}$/.test(x)&&!/^#{1,6}\s/.test(x)).map(x=>{if(x.startsWith('|')){const cells=x.split('|').slice(1);if(cells[cells.length-1].trim()==='')cells.pop();const c=cells.map(v=>v.trim());if(!/^\d+$/.test(c[0]||''))return '';return 'Shot '+c[0]+': '+c.slice(1).filter(Boolean).join(' · ');}return x.replace(/^\s*(?:\d+[.)]|[-*])\s+/,'').replace(/^\[[ xX]\]\s*/, '');}).filter(Boolean);}
@@ -714,7 +928,7 @@ function aiApproval(source=aiLast){
 
 
 
-document.addEventListener('input',e=>{if(e.target.id==='ai-question'){aiQuestion=e.target.value;const count=$('#ai-question-count');if(count)count.textContent=aiQuestion.length+' / 3000 characters';}if(e.target.id==='ai32-search'){ai32Search=e.target.value;const c=$('#ai32-choose');if(c)c.innerHTML=ai32Options();}});
+document.addEventListener('input',e=>{if(e.target.id==='ai-question'){aiQuestion=e.target.value;const count=$('#ai-question-count');if(count)count.textContent=aiQuestion.length+' / 4000 characters';}if(e.target.id==='ai32-search'){ai32Search=e.target.value;const c=$('#ai32-choose');if(c)c.innerHTML=ai32Options();}});
 
 document.addEventListener('toggle', e => {
     if (!e.target.isConnected) return;
@@ -741,7 +955,17 @@ document.addEventListener('submit',async e=>{
     aiQuestion=$('#ai-question').value;
     const q=aiQuestion.trim();if(!q||!$('#ai-consent').checked)return;
  const mode=$('#ai-mode').value;const existing=ai32Current();const ident=existing?.id||(ai32Draft=ai32Draft||uid());
- const body={question:q,mode,consent:true,projectId:aiProjectScope,workload:ai33Level,workspace:$('#ai-workspace').checked,notes:$('#ai-notes').checked,profile:$('#ai31-profile-share').checked,experiment:aiProjectScope?'':$('#ai-experiment').value,chatId:ident,chatNew:!existing,history:aiHistory.slice(-4).map(({question,answer})=>({question:question.slice(0,1500),answer:answer.slice(0,2500)}))};
+ const body={question:q,mode,consent:true,projectId:aiProjectScope,workload:ai33Level,workspace:$('#ai-workspace').checked,notes:$('#ai-notes').checked,profile:$('#ai31-profile-share').checked,experiment:aiProjectScope?'':$('#ai-experiment').value,chatId:ident,chatNew:!existing,history:aiHistory.slice(-4).map(({question,answer},index,recent)=>{
+     const limit=index===recent.length-1?12000:2500;
+     const q=Array.from(question);
+     const a=Array.from(answer);
+     return {
+         question:q.slice(0,4000).join(''),
+         answer:a.slice(0,limit).join(''),
+         ...(q.length>4000?{questionClipped:true}:{}),
+         ...(a.length>limit?{answerClipped:true}:{})
+     };
+ })};
  const requestEpoch=studioAccess.sessionEpoch();
 
     const requestCurrent=()=>loaded&&
@@ -971,6 +1195,94 @@ function ai36MarkdownMetadata(source) {
         description: projectDescriptions.some(Boolean)
             ? ai36UniqueCandidate(projectDescriptions, 'Project description')
             : ai36UniqueCandidate(descriptions, 'Labeled description')
+    };
+}
+
+// RC.16: only extract explicitly labeled metadata.
+// Do not infer classification, format or publishing dates
+// from narrative descriptions or calendar events.
+function ai36ProjectMetadata(source, allowedTypes, allowedFormats) {
+    const sections = ai36MarkdownSections(source);
+
+    const candidates = {
+        productionType: [],
+        format: [],
+        date: []
+    };
+
+    for (const section of sections) {
+        const heading = section.heading.trim();
+        const value = ai36Paragraph(section).trim();
+
+        if (!value)
+            continue;
+
+        if (/^(?:project )?production type$/i.test(heading))
+            candidates.productionType.push(value);
+
+        else if (/^project format$/i.test(heading))
+            candidates.format.push(value);
+
+        else if (/^target publish date$/i.test(heading))
+            candidates.date.push(value);
+    }
+
+    const issues = [];
+
+    function resolve(values, label, normalize) {
+        if (!values.length)
+            return '';
+
+        const normalized = values.map(normalize);
+
+        if (normalized.some(value => !value)) {
+            issues.push(
+                label + ': unsupported or invalid value. Review manually.'
+            );
+            return '';
+        }
+
+        const unique = [...new Set(normalized)];
+
+        if (unique.length !== 1) {
+            issues.push(
+                label + ': conflicting values. Review manually.'
+            );
+            return '';
+        }
+
+        return unique[0];
+    }
+
+    const exact = (value, allowed) =>
+        allowed.find(item =>
+            item.toLowerCase() === value.toLowerCase()
+        ) || '';
+
+    const productionType = resolve(
+        candidates.productionType,
+        'Production type',
+        value => exact(value, allowedTypes)
+    );
+
+    const format = resolve(
+        candidates.format,
+        'Project format',
+        value => exact(value, allowedFormats)
+    );
+
+    const date = resolve(
+        candidates.date,
+        'Target publish date',
+        value => /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+            ai33Date(value) ? value : ''
+    );
+
+    return {
+        productionType,
+        format,
+        date,
+        issues
     };
 }
 
@@ -1532,6 +1844,309 @@ function ai36PlanDraft(source, today = ai36LocalDate()) {
 }
 
 
+// RC.16: validate recovered content before offering
+// an explicitly reviewed import. Never save workspace data.
+function ai36ValidateRecovery(source, providerReason = null) {
+    const recovery = ai32RecoverStructure(
+        source,
+        providerReason
+    );
+
+    if (recovery.status !== 'recoverable')
+        return recovery;
+
+    const reject = (reason, detail) => ({
+        ...recovery,
+        status: 'blocked',
+        reason,
+        detail,
+        draft: null,
+        repairs: []
+    });
+
+    try {
+        const draft = recovery.draft;
+        const sections = new Map();
+        let current = '';
+
+        for (const raw of draft.split(/\r?\n/)) {
+            const line = raw.trim();
+
+            const marker = line.match(
+                /^\[\[(TITLE|DESCRIPTION|SHOTS|SHOTCARDS|CHECKLIST|CALENDAR)\]\]$/i
+            );
+
+            if (marker) {
+                current = marker[1].toUpperCase();
+                sections.set(current, []);
+                continue;
+            }
+
+            if (/^\[\[END\]\]$/i.test(line)) {
+                current = '';
+                continue;
+            }
+
+            if (current && line)
+                sections.get(current).push(line);
+        }
+
+        const title = sections.get('TITLE') || [];
+        const description = sections.get('DESCRIPTION') || [];
+        const shots = sections.get('SHOTCARDS') ||
+                      sections.get('SHOTS') || [];
+        const checks = sections.get('CHECKLIST') || [];
+        const events = sections.get('CALENDAR') || [];
+
+        if (sections.has('TITLE') && (
+            title.length !== 1 ||
+            !title[0].trim() ||
+            title[0].length > 200
+        )) {
+            return reject(
+                'invalid_title',
+                'Review the project title.'
+            );
+        }
+
+        if (description.join(' ').length > 3000) {
+            return reject(
+                'invalid_description',
+                'Project notes exceed the supported limit.'
+            );
+        }
+
+        if (
+            shots.length > 60 ||
+            checks.length > 60 ||
+            events.length > 60
+        ) {
+            return reject(
+                'section_limit',
+                'A section exceeds the 60-item limit.'
+            );
+        }
+
+        if (!shots.length && !checks.length && !events.length) {
+            return reject(
+                'no_importable_content',
+                'No shots, checklist items or events found.'
+            );
+        }
+
+        for (const [i, row] of shots.entries()) {
+            try {
+                // Structured camera rows retain all 24 columns,
+                // including optional empty values.
+                if (
+                    sections.has('SHOTCARDS') &&
+                    row.split('|').length !== 24
+                ) {
+                    throw Error(
+                        'Expected 24 camera shot columns.'
+                    );
+                }
+
+                ai33Shot(row);
+            } catch (error) {
+                return reject(
+                    'invalid_shot',
+                    'Shot ' + (i + 1) + ': ' + error.message
+                );
+            }
+        }
+
+        for (const [i, row] of checks.entries()) {
+            const text = row.replace(
+                /^(?:[-*](?:\s+|$))?(?:\[[ xX]\](?:\s+|$))?/,
+                ''
+            ).trim();
+
+            if (!text || text.length > 500) {
+                return reject(
+                    'invalid_checklist',
+                    'Review checklist item ' + (i + 1) + '.'
+                );
+            }
+        }
+
+        for (const [i, row] of events.entries()) {
+            try {
+                const fields = row.split('|').map(
+                    value => value.trim()
+                );
+
+                if (
+                    fields.length !== 4 ||
+                    !fields[2]
+                ) {
+                    throw Error(
+                        'Expected four fields and a title.'
+                    );
+                }
+
+                ai34Event(row, i);
+            } catch (error) {
+                return reject(
+                    'invalid_calendar',
+                    'Calendar item ' + (i + 1) +
+                    ': ' + error.message
+                );
+            }
+        }
+
+        const parsed = ai36PlanDraft(draft);
+
+        if (
+            parsed.shots.length !== shots.length ||
+            parsed.checks.length !== checks.length ||
+            parsed.events.length !== events.length
+        ) {
+            return reject(
+                'extraction_mismatch',
+                'Extracted item counts differ from the source.'
+            );
+        }
+
+        return {
+            ...recovery,
+            counts: {
+                shots: shots.length,
+                checks: checks.length,
+                events: events.length
+            }
+        };
+
+    } catch (error) {
+        return reject(
+            'content_validation_failed',
+            'Recovered content could not be validated.'
+        );
+    }
+}
+
+// RC.16: recovery is an explicit, local review action.
+function ai36CurrentRecovery() {
+    const turn = aiHistory.at(-1);
+
+    if (
+        aiBusy ||
+        !turn ||
+        !aiLast ||
+        turn.answer !== aiLast
+    ) {
+        return null;
+    }
+
+    if (!ai32Incomplete(turn.answer))
+        return null;
+
+    const result = ai36ValidateRecovery(
+        turn.answer,
+        turn.incompleteReason || null
+    );
+
+    if (result.status !== 'recoverable')
+        return null;
+
+    const chat = ai32Current();
+
+    return {
+        ...result,
+        identity: JSON.stringify([
+            aiProjectScope,
+            ai32Id,
+            ai32Unsaved,
+            aiHistory.length,
+            turn.question,
+            turn.date || '',
+            turn.incompleteReason || '',
+            chat ? JSON.stringify(chat) : ''
+        ])
+    };
+}
+
+function ai36RecoveryActionMarkup() {
+    const result = ai36CurrentRecovery();
+
+    if (!result)
+        return '';
+
+    const counts = result.counts;
+
+    return `<div class="notice">
+        <p><strong>Recoverable formatting issue</strong></p>
+        <p class="small-text">
+            ${result.repairs.length} missing section closures
+            can be recovered locally.
+            Original response preserved.
+        </p>
+        <p class="small-text">
+            ${counts.shots} shots ·
+            ${counts.checks} checklist items ·
+            ${counts.events} calendar events
+        </p>
+        <button type="button"
+            class="btn primary"
+            id="ai36-review-recovery">
+            Review recovered plan
+        </button>
+        <p class="muted small-text">
+            No additional AI request.
+            Review all content before saving.
+        </p>
+    </div>`;
+}
+
+function ai36ReviewRecovery() {
+    if (aiBusy || saving)
+        return;
+
+    const result = ai36CurrentRecovery();
+
+    if (!result) {
+        toast(
+            'Recovery is unavailable for this response.',
+            true
+        );
+        return;
+    }
+
+    ai33Draft(aiLast, true);
+}
+
+function ai36RecoverySummary(recovery) {
+    if (!recovery)
+        return '';
+
+    return `<section class="panel"
+        aria-label="Recovered response details">
+        <h3>Recovered production draft</h3>
+        <p>
+            ${recovery.repairs.length} missing section closures
+            restored. No creative content added or removed
+            during structural recovery.
+        </p>
+        <details>
+            <summary>Formatting corrections</summary>
+            <ul>
+                ${recovery.repairs.map(item =>
+                    '<li>' + esc(item.section) +
+                    ' closed before original line ' +
+                    esc(String(item.beforeLine)) +
+                    '</li>'
+                ).join('')}
+            </ul>
+        </details>
+        <p class="muted small-text">
+            The original conversation is unchanged.
+            Recovery does not guarantee that every
+            requested production item was generated.
+            Review all fields before saving.
+        </p>
+    </section>`;
+}
+
 function ai36DiagnosticMarkup(draft) {
     const rows = draft.diagnostics.map(item => {
         const label = item.field === 'Equipment information'
@@ -1584,9 +2199,31 @@ function ai36DiagnosticMarkup(draft) {
         '</p></section>';
 }
 
-function ai33Draft(source=aiLast){if(aiBusy)return;if(ai32Incomplete(source)){toast(ai32ImportWarning(),true);return;}const linked=aiProjectApprovalScope(source);
+function ai33Draft(source=aiLast,recover=false){
+    if(aiBusy)return;
+
+    const originalSource=source;
+    let recovery=null;
+
+    if(recover){
+        recovery=ai36CurrentRecovery();
+
+        if(!recovery||recovery.original!==originalSource){
+            toast('Recovery is unavailable for this response.',true);
+            return;
+        }
+
+        source=recovery.draft;
+    }
+
+    if(ai32Incomplete(source)){
+        toast(ai32ImportWarning(),true);
+        return;
+    }
+
+    const linked=aiProjectApprovalScope(originalSource);
     const associationCandidate=aiAssociationCandidate(
-        source,arguments.length===0
+        originalSource,recover||arguments.length===0
     );
     if(linked&&state.projects.some(
         p=>p.id===linked&&p.archived===true
@@ -1598,7 +2235,55 @@ function ai33Draft(source=aiLast){if(aiBusy)return;if(ai32Incomplete(source)){to
         toast('The linked project no longer exists.',true);
         return;
     }
-    const draft=ai36PlanDraft(source);const {shots,checks,events,title,description:desc}=draft;openModal('Review production plan',`<p class="muted">Create a new project, add tasks to an existing one, or add calendar events only. Review every line before saving. Nothing is sent to OpenAI.</p><div class="form-field"><label>Destination</label><select name="destination">${aiProjectApprovalOptions(linked,true)}</select></div>${aiAssociationControls(associationCandidate)}${ai36DiagnosticMarkup(draft)}${field('New project title','title',title)}${selectField('New project production type','productionType',productionTypes,'Videography')}${selectField('New project format','type',types,types[0])}${field('New project target publish date (optional)','date','','date')}${field('New project notes','description',desc,'textarea')}<p class="muted small-text">For an existing project, title, production type, format, publish date and notes above are ignored. Plain descriptions and legacy 8-column shots are accepted. Expanded shots use the order below; leave unknown values blank. All values are recommendations, not measured exposure.</p>${field('Shots: '+ai35Order,'shots',shots.join('\n'),'textarea').replace('maxlength="10000"','maxlength="120000"')}${field('Checklist (one item per line)','checklist',checks.join('\n'),'textarea')}<p class="muted small-text">Calendar rows: YYYY-MM-DD | Filming, Editing, Publishing, Planning, Rest / Recovery or Other | title | notes. Common AI categories are normalized; check the dates, titles and categories before saving. No dates are guessed.</p>${field('Calendar events (optional)','events',events.join('\n'),'textarea')}<button type="button" class="btn ghost small" id="ai34-normalize">Normalize calendar rows</button>`,async f=>{try{const dest=f.destination;
+    const draft=ai36PlanDraft(source);
+    const metadata=source.trim()
+        ? ai36ProjectMetadata(
+            source,productionTypes,types
+        )
+        : {
+            productionType:'',
+            format:'',
+            date:'',
+            issues:[]
+        };
+
+    const metadataSummary=source.trim()
+        ? `<div class="notice">
+            <strong>Project metadata</strong>
+            <p class="small-text">
+                Production type:
+                ${esc(metadata.productionType||'Not detected')}
+                · Format:
+                ${esc(metadata.format||'Not detected')}
+                · Publish date:
+                ${esc(metadata.date||'Not specified')}
+            </p>
+            ${metadata.issues.map(issue=>
+                '<p class="small-text">'+esc(issue)+'</p>'
+            ).join('')}
+            <p class="muted small-text">
+                Confirm the metadata for a new project.
+                Existing project metadata is preserved.
+            </p>
+        </div>`
+        : '';
+
+    const {shots,checks,events,title,description:desc}=draft;openModal('Review production plan',`<p class="muted">Create a new project, add tasks to an existing one, or add calendar events only. Review every line before saving. Nothing is sent to OpenAI.</p><div class="form-field"><label>Destination</label><select name="destination">${aiProjectApprovalOptions(linked,true)}</select></div>${aiAssociationControls(associationCandidate)}${recovery?ai36RecoverySummary(recovery):''}${metadataSummary}${ai36DiagnosticMarkup(draft)}${field('New project title','title',title)}${selectField('New project production type','productionType',['',...productionTypes],metadata.productionType)}${selectField('New project format','type',['',...types],metadata.format)}${field('New project target publish date (optional)','date',metadata.date,'date')}${field('New project notes','description',desc,'textarea')}<p class="muted small-text">For an existing project, title, production type, format, publish date and notes above are ignored. Plain descriptions and legacy 8-column shots are accepted. Expanded shots use the order below; leave unknown values blank. All values are recommendations, not measured exposure.</p>${field('Shots: '+ai35Order,'shots',shots.join('\n'),'textarea').replace('maxlength="10000"','maxlength="120000"')}${field('Checklist (one item per line)','checklist',checks.join('\n'),'textarea')}<p class="muted small-text">Calendar rows: YYYY-MM-DD | Filming, Editing, Publishing, Planning, Rest / Recovery or Other | title | notes. Common AI categories are normalized; check the dates, titles and categories before saving. No dates are guessed.</p>${field('Calendar events (optional)','events',events.join('\n'),'textarea')}<button type="button" class="btn ghost small" id="ai34-normalize">Normalize calendar rows</button>`,async f=>{try{const dest=f.destination;
+    if(recovery){
+        const current=ai36CurrentRecovery();
+
+        if(
+            !current||
+            current.original!==originalSource||
+            current.draft!==recovery.draft||
+            current.identity!==recovery.identity
+        ){
+            throw Error(
+                'The conversation changed. Reopen recovery review.'
+            );
+        }
+    }
+
     if(!dest)throw Error('Select a destination before saving.');
     if(linked&&dest!==linked)
         throw Error('Choose the linked project.');if(!['new','calendar'].includes(dest)&&!state.projects.some(p=>p.id===dest&&p.archived!==true))throw Error('Project is unavailable or archived.');if(dest==='new'&&(!f.title.trim()||!productionTypes.includes(f.productionType)||!types.includes(f.type)||f.date&&!ai33Date(f.date)))throw Error('Enter a valid project title, production type, format and optional date.');const shots=dest==='calendar'?[]:ai33Lines(f.shots).map(ai33Shot),checks=dest==='calendar'?[]:ai33Lines(f.checklist),events=ai33Lines(f.events).map(ai33Event);const canonical=events.map(e=>[e.date,e.type,e.title,e.notes].join(' | ')).join('\n');if(ai33Lines(f.events).join('\n')!==ai33Lines(canonical).join('\n')){$('#modal-fields [name=events]').value=canonical;ai34ModalMessage('Calendar rows normalized. Review the changes, then click Save again.',false);return false;}if(shots.length>60||checks.length>60||events.length>60||checks.some(x=>x.length>500))throw Error('Limit each section to 60 items and checklist lines to 500 characters.');if(dest!=='new'&&!shots.length&&!checks.length&&!events.length)throw Error('Add at least one item.');const projectId=dest==='new'?uid():dest;const association=aiAssociationIntent(associationCandidate,f.associate,projectId);const name=dest==='new'?f.title.trim():state.projects.find(p=>p.id===dest)?.title||'Calendar';if(!confirm(`Save ${dest==='new'?'new project '+name:name} with up to ${shots.length} shots, ${checks.length} checklist items and ${events.length} calendar events? Exact duplicate tasks/events will be skipped.${association?'\nAlso associate conversation: '+associationCandidate.title+'?':''}`))return false;const ok=await update(s=>{if(dest==='new')s.projects.push({id:projectId,title:name,type:f.type,productionType:f.productionType,status:'Planning',date:f.date,description:f.description,shots:[],checklist:[]});const p=s.projects.find(p=>p.id===projectId);if(p){for(const t of shots){if(!p.shots.some(x=>x.text.trim().toLowerCase()===t.text.toLowerCase()))p.shots.push({...t,id:uid(),done:false});}for(const text of checks){if(!p.checklist.some(x=>x.text.trim().toLowerCase()===text.toLowerCase()))p.checklist.push({id:uid(),text,done:false});}}for(const ev of events){
@@ -1629,7 +2314,7 @@ function ai33ShotDetails(t){if(!t.camera)return '';return `<span class="ai33-sho
 function ai33EditShot(p,t){openModal('Edit shot',field('Shot description','text',t.text,'text',true)+ai35PresetTools('ai35-project',p.shots[p.shots.findIndex(x=>x.id===t.id)-1])+'<div class="unbound-shot-grid">'+ai33GroupedFields(t.camera)+'</div>',f=>{if(!f.text.trim()||ai33Fields.some(([k])=>f[k].length>250)){toast('Enter a description; settings must be at most 250 characters each.',true);return false;}return update(s=>{const x=s.projects.find(z=>z.id===p.id).shots.find(z=>z.id===t.id);x.text=f.text.trim();x.camera=Object.fromEntries(ai33Fields.map(([k])=>[k,f[k].trim()]));},'Shot updated.');});ai35BindPreset('ai35-project','',p.shots[p.shots.findIndex(x=>x.id===t.id)-1]);}
 function ai33Print(id){if(!state.projects.some(p=>p.id===id))return;window.open('/worksheet34.html#'+encodeURIComponent(id),'_blank','noopener');}
 document.addEventListener('change',e=>{if(e.target.id==='ai33-workload')ai33Level=e.target.value;});
-document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||!loaded||saving)return;if(b.id==='ai33-plan')ai33Draft();if(b.id==='ai33-empty')ai33Draft('');if(b.dataset.ai33Print)ai33Print(b.dataset.ai33Print);});
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||!loaded||saving)return;if(b.id==='ai33-plan')ai33Draft();if(b.id==='ai36-review-recovery')ai36ReviewRecovery();if(b.id==='ai33-empty')ai33Draft('');if(b.dataset.ai33Print)ai33Print(b.dataset.ai33Print);});
 
 // V3.1.4 production usability
 let ai34Filter='All',ai34Expanded=false;

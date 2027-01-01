@@ -17,7 +17,13 @@ const context = vm.createContext({
     ai32Current: () => null,
     aiLast: '',
     toast: message => notices.push(message),
-    ai36PlanDraft: () => {
+    ai36ProjectMetadata: () => ({
+            productionType: '',
+            format: '',
+            date: '',
+            issues: []
+        }),
+        ai36PlanDraft: () => {
         throw Error('Reached normal production review');
     },
     ai35Marked: () => {

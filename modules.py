@@ -28,6 +28,10 @@ def extend(s):
     for k,fields in OPTIONAL.items():
         out[k]=[{**{f:'' for f in fields},**x} for x in out[k]]
     return out
+# Match the browser textarea and JavaScript length counter.
+def ai_request_length(text):
+    return len(text.encode('utf-16-le', errors='surrogatepass')) // 2
+
 def valid_extra(k,x):
     if not all(isinstance(x.get(f),str) for f in FIELDS[k]): return False
     for f in OPTIONAL.get(k,[]):
@@ -40,7 +44,7 @@ def valid_extra(k,x):
         if not 0<len(x['title'].strip())<=160 or len(x['updated'])>50 or len(x['turns'].encode('utf8'))>2_000_000: return False
         try: turns=json.loads(x['turns']); dt.datetime.fromisoformat(x['updated'])
         except (ValueError,TypeError): return False
-        return isinstance(turns,list) and len(turns)<=40 and all(isinstance(t,dict) and all(isinstance(t.get(f),str) for f in ('question','answer','mode','date')) and 0<len(t['question'])<=3000 and 0<len(t['answer'])<=24100 and len(t['mode'])<=30 and len(t['date'])<=50 for t in turns)
+        return isinstance(turns,list) and len(turns)<=40 and all(isinstance(t,dict) and all(isinstance(t.get(f),str) for f in ('question','answer','mode','date')) and 0<ai_request_length(t['question'])<=4000 and 0<len(t['answer'])<=24100 and len(t['mode'])<=30 and len(t['date'])<=50 for t in turns)
     if k=='ai_rates':
         try: return 0<len(x['model'])<=100 and all(0<=float(x[f])<=100000 for f in ('input','output'))
         except (ValueError,OverflowError): return False

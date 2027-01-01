@@ -359,6 +359,834 @@ vm.runInContext(
     ctx
 );
 
+
+// RC16 CONTENT VALIDATION TESTS
+{
+    const validate = ctx.ai36ValidateRecovery;
+
+    assert.equal(typeof validate, 'function');
+
+    const camera = [
+        'Synthetic product detail',
+        '35mm',
+        '23.98 fps',
+        '1/50',
+        'f/4',
+        'Soft LED',
+        'Static tripod',
+        '5 sec',
+        'Demo camera',
+        'Demo lens',
+        '4K',
+        '400 starting point',
+        '5600K',
+        'Standard',
+        'Manual',
+        'Tripod',
+        'Landscape',
+        '',
+        '',
+        '',
+        'Demo mist filter',
+        'Demo LUT',
+        'Demo microphone',
+        'Demo CPL filter'
+    ];
+
+    assert.equal(camera.length, 24);
+
+    const shot = camera.join(' | ');
+    const event =
+        '2030-01-01 | Planning | Prepare equipment | Test';
+
+    function makePlan({
+        title = ['Synthetic production'],
+        description = ['Synthetic project notes'],
+        shots = [shot],
+        checks = ['Prepare camera', 'Review lighting'],
+        events = [event]
+    } = {}) {
+        return [
+            '[[TITLE]]',
+            ...title,
+            '[[DESCRIPTION]]',
+            ...description,
+            '[[SHOTCARDS]]',
+            ...shots,
+            '[[END]]',
+            '[[CHECKLIST]]',
+            ...checks,
+            '[[END]]',
+            '[[CALENDAR]]',
+            ...events,
+            '[[END]]'
+        ].join('\n');
+    }
+
+    const original = makePlan();
+    const recovered = validate(original);
+
+    assert.equal(
+        recovered.status,
+        'recoverable',
+        JSON.stringify(recovered)
+    );
+
+    assert.equal(recovered.original, original);
+    assert.equal(recovered.repairs.length, 2);
+    assert.equal(recovered.counts.shots, 1);
+    assert.equal(recovered.counts.checks, 2);
+    assert.equal(recovered.counts.events, 1);
+
+    const plan = ctx.ai36PlanDraft(
+        recovered.draft,
+        '2027-01-01'
+    );
+
+    assert.equal(plan.title, 'Synthetic production');
+    assert.equal(plan.description, 'Synthetic project notes');
+    assert.equal(plan.shots[0], shot);
+    assert.equal(plan.checks.length, 2);
+    assert.equal(plan.events.length, 1);
+
+    console.log(
+        'PASS: Full production plan recovered'
+    );
+
+    const parsedShot = ctx.ai33Shot(plan.shots[0]);
+
+    assert.equal(parsedShot.camera.focal, '35mm');
+    assert.equal(parsedShot.camera.iso, '400 starting point');
+    assert.equal(parsedShot.camera.mist, 'Demo mist filter');
+    assert.equal(parsedShot.camera.lut, 'Demo LUT');
+    assert.equal(parsedShot.camera.audio, 'Demo microphone');
+    assert.equal(parsedShot.camera.cpl, 'Demo CPL filter');
+
+    console.log(
+        'PASS: Expanded camera settings preserved'
+    );
+
+    const patternB = original
+        .replace(
+            '\n[[END]]\n[[CHECKLIST]]',
+            '\n[[CHECKLIST]]'
+        )
+        .replace(
+            '\n[[END]]\n[[CALENDAR]]',
+            '\n[[CALENDAR]]'
+        );
+
+    const recoveredB = validate(patternB);
+
+    assert.equal(recoveredB.status, 'recoverable');
+    assert.equal(recoveredB.repairs.length, 4);
+
+    console.log(
+        'PASS: Multiple consecutive missing closures recovered'
+    );
+
+    const blankOptional = [...camera];
+
+    for (let i = 17; i < 24; i++)
+        blankOptional[i] = '';
+
+    const optional = validate(makePlan({
+        shots: [blankOptional.join(' | ')]
+    }));
+
+    assert.equal(optional.status, 'recoverable');
+
+    console.log(
+        'PASS: Optional blank camera settings preserved'
+    );
+
+    const cases = [
+        [
+            'Truncated camera row',
+            makePlan({
+                shots: [camera.slice(0, 18).join(' | ')]
+            }),
+            'invalid_shot'
+        ],
+        [
+            'Excess camera columns',
+            makePlan({
+                shots: [shot + ' | Extra']
+            }),
+            'invalid_shot'
+        ],
+        [
+            'Empty shot description',
+            makePlan({
+                shots: [
+                    ['', ...camera.slice(1)].join(' | ')
+                ]
+            }),
+            'invalid_shot'
+        ],
+        [
+            'Oversized camera setting',
+            makePlan({
+                shots: [
+                    camera.map(
+                        (v, i) => i === 1 ? 'x'.repeat(251) : v
+                    ).join(' | ')
+                ]
+            }),
+            'invalid_shot'
+        ],
+        [
+            'Ambiguous project title',
+            makePlan({
+                title: ['First title', 'Second title']
+            }),
+            'invalid_title'
+        ],
+        [
+            'Oversized project title',
+            makePlan({
+                title: ['x'.repeat(201)]
+            }),
+            'invalid_title'
+        ],
+        [
+            'Oversized project description',
+            makePlan({
+                description: ['x'.repeat(3001)]
+            }),
+            'invalid_description'
+        ],
+        [
+            'Invalid calendar date',
+            makePlan({
+                events: [
+                    '2030-02-30 | Planning | Prepare | Test'
+                ]
+            }),
+            'invalid_calendar'
+        ],
+        [
+            'Truncated calendar row',
+            makePlan({
+                events: ['2030-01-01 | Filming']
+            }),
+            'invalid_calendar'
+        ],
+        [
+            'Missing calendar title',
+            makePlan({
+                events: ['2030-01-01 | Planning | | Test']
+            }),
+            'invalid_calendar'
+        ],
+        [
+            'Empty checklist item',
+            makePlan({
+                checks: ['- [ ]']
+            }),
+            'invalid_checklist'
+        ],
+        [
+            'Empty unchecked checkbox',
+            makePlan({checks: ['[ ]']}),
+            'invalid_checklist'
+        ],
+        [
+            'Empty checked checkbox',
+            makePlan({checks: ['[x]']}),
+            'invalid_checklist'
+        ],
+        [
+            'Empty uppercase checked checkbox',
+            makePlan({checks: ['* [X]']}),
+            'invalid_checklist'
+        ],
+        [
+            'Empty bullet item',
+            makePlan({checks: ['-']}),
+            'invalid_checklist'
+        ],
+        [
+            'Empty asterisk item',
+            makePlan({checks: ['*']}),
+            'invalid_checklist'
+        ],
+        [
+            'Oversized checklist item',
+            makePlan({
+                checks: ['x'.repeat(501)]
+            }),
+            'invalid_checklist'
+        ],
+        [
+            'Shot section capacity exceeded',
+            makePlan({
+                shots: Array(61).fill(shot)
+            }),
+            'section_limit'
+        ],
+        [
+            'Checklist section capacity exceeded',
+            makePlan({
+                checks: Array(61).fill('Demo task')
+            }),
+            'section_limit'
+        ],
+        [
+            'Calendar section capacity exceeded',
+            makePlan({
+                events: Array(61).fill(event)
+            }),
+            'section_limit'
+        ],
+        [
+            'No importable content',
+            makePlan({
+                shots: [],
+                checks: [],
+                events: []
+            }),
+            'no_importable_content'
+        ],
+        [
+            'Missing final closure',
+            original.replace(/\[\[END\]\]$/, ''),
+            'unfinished_final_section'
+        ]
+    ];
+
+    for (const [name, text, reason] of cases) {
+        const result = validate(text);
+
+        assert.equal(
+            result.status,
+            'blocked',
+            name + ': ' + JSON.stringify(result)
+        );
+
+        assert.equal(result.reason, reason, name);
+        assert.equal(result.draft, null, name);
+        assert.equal(result.original, text, name);
+
+        console.log('PASS: Rejected —', name);
+    }
+
+    for (const reason of [
+        'max_output_tokens',
+        'content_filter',
+        'provider_incomplete',
+        'provider_not_completed',
+        'local_character_limit'
+    ]) {
+        const result = validate(original, reason);
+
+        assert.equal(result.status, 'blocked');
+        assert.equal(result.draft, null);
+
+        console.log(
+            'PASS: Recovery denied for provider diagnostic —',
+            reason
+        );
+    }
+
+    const windows = validate(
+        original.replace(/\n/g, '\r\n')
+    );
+
+    assert.equal(windows.status, 'recoverable');
+
+    console.log('PASS: Windows line endings supported');
+
+    assert.equal(
+        ctx.ai32Incomplete(original),
+        true
+    );
+
+    assert.equal(
+        ctx.ai32Incomplete(recovered.draft),
+        false
+    );
+
+    console.log(
+        'PASS: Original incomplete-response protection retained'
+    );
+
+    console.log(
+        '=== RC16 CONTENT VALIDATION TESTS PASSED ==='
+    );
+}
+
+
+// RC16 RECOVERY INTERFACE TESTS
+{
+    const ui = vm.createContext({
+        aiBusy: false,
+        saving: false,
+        aiProjectScope: '',
+        ai32Id: 'demo-chat-a',
+        ai32Unsaved: false,
+        aiHistory: [],
+        aiLast: '',
+        esc: value => String(value)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;'),
+        ai32Incomplete: ctx.ai32Incomplete,
+        ai36ValidateRecovery: ctx.ai36ValidateRecovery
+    });
+
+    const helperStart = code.indexOf(
+        'function ai36CurrentRecovery('
+    );
+
+    const helperEnd = code.indexOf(
+        'function ai36DiagnosticMarkup(',
+        helperStart
+    );
+
+    assert(helperStart >= 0 && helperEnd > helperStart);
+
+    vm.runInContext(
+        code.slice(helperStart, helperEnd),
+        ui
+    );
+
+    const original = [
+        '[[TITLE]]',
+        'Synthetic product review',
+        '[[DESCRIPTION]]',
+        'Synthetic production notes',
+        '[[CHECKLIST]]',
+        'Prepare equipment',
+        'Review lighting',
+        '[[END]]'
+    ].join('\n');
+
+    let chat = {
+        id: 'demo-chat-a',
+        title: 'Synthetic conversation',
+        projectId: '',
+        turns: '[]'
+    };
+
+    const toasts = [];
+    const reviews = [];
+
+    ui.ai32Current = () => chat;
+    ui.toast = message => toasts.push(message);
+    ui.ai33Draft = (...args) => reviews.push(args);
+
+    function reset() {
+        ui.aiBusy = false;
+        ui.saving = false;
+        ui.aiProjectScope = '';
+        ui.ai32Id = 'demo-chat-a';
+        ui.ai32Unsaved = false;
+
+        ui.aiHistory = [{
+            question: 'Generate a synthetic plan',
+            answer: original,
+            mode: 'chat',
+            date: '2027-01-01T08:00:00+00:00'
+        }];
+
+        ui.aiLast = original;
+
+        chat = {
+            id: ui.ai32Id,
+            title: 'Synthetic conversation',
+            projectId: '',
+            turns: JSON.stringify(ui.aiHistory)
+        };
+
+        toasts.length = 0;
+        reviews.length = 0;
+    }
+
+    reset();
+
+    const result = ui.ai36CurrentRecovery();
+
+    assert(result);
+    assert.equal(result.original, original);
+    assert.equal(result.repairs.length, 2);
+    assert.equal(result.counts.checks, 2);
+
+    console.log('PASS: Recoverable latest response detected');
+
+    const markup = ui.ai36RecoveryActionMarkup();
+
+    assert.match(markup, /Review recovered plan/);
+    assert.match(markup, /Original response preserved/);
+    assert.match(markup, /No additional AI request/);
+    assert.match(markup, /2 checklist items/);
+
+    console.log('PASS: Explicit recovery action rendered');
+
+    const summary = ui.ai36RecoverySummary(result);
+
+    assert.match(summary, /Recovered production draft/);
+    assert.match(summary, /Formatting corrections/);
+    assert.match(summary, /TITLE closed/);
+    assert.match(summary, /DESCRIPTION closed/);
+
+    console.log('PASS: Recovery details disclosed');
+
+    const before = JSON.stringify(ui.aiHistory);
+
+    ui.ai36ReviewRecovery();
+
+    assert.equal(reviews.length, 1);
+    assert.equal(reviews[0][0], original);
+    assert.equal(reviews[0][1], true);
+    assert.equal(JSON.stringify(ui.aiHistory), before);
+    assert.equal(ui.aiLast, original);
+
+    console.log('PASS: Original response routed to explicit review');
+
+    reset();
+
+    const identityA = ui.ai36CurrentRecovery().identity;
+
+    ui.ai32Id = 'demo-chat-b';
+    chat = {...chat, id: 'demo-chat-b'};
+
+    const identityB = ui.ai36CurrentRecovery().identity;
+
+    assert.notEqual(identityA, identityB);
+
+    console.log('PASS: Identical answers in different chats distinguished');
+
+    reset();
+
+    const general = ui.ai36CurrentRecovery().identity;
+
+    ui.aiProjectScope = 'demo-project';
+    chat = {...chat, projectId: 'demo-project'};
+
+    assert.notEqual(
+        general,
+        ui.ai36CurrentRecovery().identity
+    );
+
+    console.log('PASS: Project scope included in recovery identity');
+
+    reset();
+
+    const saved = ui.ai36CurrentRecovery().identity;
+
+    ui.ai32Unsaved = true;
+
+    assert.notEqual(
+        saved,
+        ui.ai36CurrentRecovery().identity
+    );
+
+    console.log('PASS: Unsaved state included in recovery identity');
+
+    reset();
+
+    const initial = ui.ai36CurrentRecovery().identity;
+
+    chat = {...chat, title: 'Renamed conversation'};
+
+    assert.notEqual(
+        initial,
+        ui.ai36CurrentRecovery().identity
+    );
+
+    console.log('PASS: Changed saved conversation distinguished');
+
+    reset();
+
+    ui.aiBusy = true;
+
+    assert.equal(ui.ai36CurrentRecovery(), null);
+    assert.equal(ui.ai36RecoveryActionMarkup(), '');
+
+    ui.ai36ReviewRecovery();
+
+    assert.equal(reviews.length, 0);
+
+    console.log('PASS: Recovery blocked during AI request');
+
+    reset();
+
+    ui.saving = true;
+    ui.ai36ReviewRecovery();
+
+    assert.equal(reviews.length, 0);
+
+    console.log('PASS: Recovery blocked during save');
+
+    reset();
+
+    ui.aiHistory[0].incompleteReason = 'max_output_tokens';
+
+    assert.equal(ui.ai36CurrentRecovery(), null);
+    assert.equal(ui.ai36RecoveryActionMarkup(), '');
+
+    ui.ai36ReviewRecovery();
+
+    assert.equal(reviews.length, 0);
+
+    console.log('PASS: Provider interruption prevents recovery');
+
+    reset();
+
+    ui.aiLast = 'Different response';
+
+    assert.equal(ui.ai36CurrentRecovery(), null);
+
+    console.log('PASS: Stale latest response rejected');
+
+    reset();
+
+    ui.aiLast = original.replace(/\[\[END\]\]$/, '');
+    ui.aiHistory[0].answer = ui.aiLast;
+
+    assert.equal(ui.ai36CurrentRecovery(), null);
+
+    console.log('PASS: Unfinished final section remains blocked');
+
+    reset();
+
+    ui.aiLast = result.draft;
+    ui.aiHistory[0].answer = ui.aiLast;
+
+    assert.equal(ui.ai36CurrentRecovery(), null);
+    assert.equal(ui.ai36RecoveryActionMarkup(), '');
+
+    console.log('PASS: Complete response needs no recovery action');
+
+    console.log(
+        '=== RC16 RECOVERY INTERFACE TESTS PASSED ==='
+    );
+}
+
+
+// RC16 PROJECT METADATA TESTS
+{
+    const classifications = [
+        'Photography',
+        'Videography',
+        'Hybrid'
+    ];
+
+    const formats = [
+        'YouTube video',
+        'YouTube Short',
+        'TikTok',
+        'Instagram Reel',
+        'Other'
+    ];
+
+    const extract = source =>
+        ctx.ai36ProjectMetadata(
+            source,
+            classifications,
+            formats
+        );
+
+    function metadata(type, format, date) {
+        return [
+            '## Production type',
+            type,
+            '',
+            '## Project format',
+            format,
+            '',
+            '## Target publish date',
+            date
+        ].join('\n');
+    }
+
+    for (const type of classifications) {
+        const result = extract(
+            metadata(type, 'YouTube video', '2030-01-15')
+        );
+
+        assert.equal(result.productionType, type);
+        assert.equal(result.format, 'YouTube video');
+        assert.equal(result.date, '2030-01-15');
+        assert.equal(result.issues.length, 0);
+
+        console.log('PASS: Production classification —', type);
+    }
+
+    for (const format of formats) {
+        const result = extract(
+            metadata('Hybrid', format, '2030-01-15')
+        );
+
+        assert.equal(result.format, format);
+
+        console.log('PASS: Supported format —', format);
+    }
+
+    let result = extract(
+        metadata('hybrid', 'youtube video', '2030-01-15')
+    );
+
+    assert.equal(result.productionType, 'Hybrid');
+    assert.equal(result.format, 'YouTube video');
+
+    console.log('PASS: Canonical case normalization');
+
+    result = extract(
+        metadata('Documentary', 'Podcast', '2030-01-15')
+    );
+
+    assert.equal(result.productionType, '');
+    assert.equal(result.format, '');
+    assert.equal(result.date, '2030-01-15');
+    assert.equal(result.issues.length, 2);
+
+    console.log('PASS: Unsupported metadata not guessed');
+
+    for (const date of [
+        '2030-02-30',
+        '2030-13-01',
+        'January 15',
+        'Next Tuesday',
+        '2030-1-5'
+    ]) {
+        result = extract(
+            metadata('Hybrid', 'YouTube video', date)
+        );
+
+        assert.equal(result.date, '');
+        assert(result.issues.length > 0);
+
+        console.log('PASS: Invalid or ambiguous date —', date);
+    }
+
+    result = extract([
+        '## Production type',
+        'Hybrid',
+        '',
+        '## Production type',
+        'Photography'
+    ].join('\n'));
+
+    assert.equal(result.productionType, '');
+    assert.match(result.issues.join(' '), /conflicting/i);
+
+    console.log('PASS: Conflicting production types rejected');
+
+    result = extract([
+        '## Project format',
+        'YouTube video',
+        '',
+        '## Project format',
+        'TikTok'
+    ].join('\n'));
+
+    assert.equal(result.format, '');
+    assert.match(result.issues.join(' '), /conflicting/i);
+
+    console.log('PASS: Conflicting project formats rejected');
+
+    result = extract([
+        '## Target publish date',
+        '2030-01-15',
+        '',
+        '## Target publish date',
+        '2030-01-20'
+    ].join('\n'));
+
+    assert.equal(result.date, '');
+    assert.match(result.issues.join(' '), /conflicting/i);
+
+    console.log('PASS: Conflicting publish dates rejected');
+
+    result = extract([
+        '## Production type',
+        'Hybrid',
+        '',
+        '## Production type',
+        'hybrid'
+    ].join('\n'));
+
+    assert.equal(result.productionType, 'Hybrid');
+    assert.equal(result.issues.length, 0);
+
+    console.log('PASS: Identical metadata does not create conflicts');
+
+    result = extract(
+        'Film a hybrid product review for YouTube on January 15.'
+    );
+
+    assert.equal(result.productionType, '');
+    assert.equal(result.format, '');
+    assert.equal(result.date, '');
+
+    console.log('PASS: Narrative metadata is not inferred');
+
+    result = extract([
+        '[[CALENDAR]]',
+        '2030-01-15 | Publishing | Publish video | Test',
+        '[[END]]'
+    ].join('\n'));
+
+    assert.equal(result.date, '');
+
+    console.log('PASS: Calendar date does not become publish target');
+
+    result = extract([
+        '```markdown',
+        metadata('Hybrid', 'YouTube video', '2030-01-15'),
+        '```'
+    ].join('\n'));
+
+    assert.equal(result.productionType, '');
+    assert.equal(result.format, '');
+    assert.equal(result.date, '');
+
+    console.log('PASS: Fenced metadata examples excluded');
+
+    result = extract([
+        '[[DESCRIPTION]]',
+        metadata('Hybrid', 'YouTube video', '2030-01-15'),
+        '[[END]]'
+    ].join('\n'));
+
+    assert.equal(result.productionType, '');
+    assert.equal(result.format, '');
+    assert.equal(result.date, '');
+
+    console.log('PASS: Metadata inside unrelated blocks excluded');
+
+    result = extract(
+        metadata('Hybrid', 'YouTube video', '2030-01-15')
+            .replace(/\n/g, '\r\n')
+    );
+
+    assert.equal(result.productionType, 'Hybrid');
+    assert.equal(result.date, '2030-01-15');
+
+    console.log('PASS: Windows line endings supported');
+
+    result = extract(
+        metadata('Photography', 'Other', '2028-02-29')
+    );
+
+    assert.equal(result.date, '2028-02-29');
+
+    console.log('PASS: Valid leap-year publish date');
+
+    result = extract('');
+
+    assert.equal(result.productionType, '');
+    assert.equal(result.format, '');
+    assert.equal(result.date, '');
+    assert.equal(result.issues.length, 0);
+
+    console.log('PASS: Empty metadata remains unspecified');
+
+    console.log('=== RC16 PROJECT METADATA TESTS PASSED ===');
+}
+
 const completeDraft = ctx.ai36PlanDraft(
     fixture, '2026-12-25'
 );
@@ -701,7 +1529,13 @@ Object.assign(ctx, {
         return '<input name="' + ctx.esc(name) + '">';
     },
     selectField: () => '',
-    types: ['YouTube video'],
+    types: [
+        'YouTube video',
+        'YouTube Short',
+        'TikTok',
+        'Instagram Reel',
+        'Other'
+    ],
     productionTypes: ['Photography', 'Videography', 'Hybrid'],
     state: {projects: [], events: []},
     toast: message => {
@@ -918,7 +1752,637 @@ async function verifyRealPlanSave() {
     console.log('=== WF-001F SAVE ACCEPTANCE TESTS PASSED ===');
 }
 
-verifyRealPlanSave().catch(error => {
+
+async function verifyRecoveredPlanSave() {
+    const original = [
+        '[[TITLE]]',
+        'Recovered synthetic production',
+        '[[DESCRIPTION]]',
+        'Synthetic production notes',
+        '[[CHECKLIST]]',
+        'Prepare camera',
+        'Review lighting',
+        '[[END]]',
+        '[[CALENDAR]]',
+        '2030-01-01 | Planning | Prepare | Test fixture',
+        '[[END]]'
+    ].join('\n');
+
+    let approved = true;
+    let saveOK = true;
+    let sequence = 0;
+    let calls = 0;
+    let currentReview = null;
+
+    const notices = [];
+    const navigation = [];
+
+    const destinationField = {
+        value: '',
+        addEventListener() {}
+    };
+
+    const associationField = {
+        checked: false,
+        disabled: true
+    };
+
+    const recoveryForm = {
+        destination: 'new',
+        title: 'Recovered synthetic production',
+        description: 'Synthetic production notes',
+        productionType: 'Hybrid',
+        type: 'YouTube video',
+        date: '',
+        shots: '',
+        checklist: 'Prepare camera\nReview lighting',
+        events: '2030-01-01 | Planning | Prepare | Test fixture',
+        associate: ''
+    };
+
+    vm.runInContext(
+        calendarSection(
+            'function aiProjectApprovalScope(',
+            'function aiApproval('
+        ),
+        ctx
+    );
+
+    function reset(linked = '') {
+        approved = true;
+        saveOK = true;
+        sequence = 0;
+        calls = 0;
+        currentReview = null;
+
+        notices.length = 0;
+        navigation.length = 0;
+
+        const turn = {
+            question: 'Generate synthetic production',
+            answer: original,
+            mode: 'chat',
+            date: '2027-01-01T08:00:00+00:00'
+        };
+
+        Object.assign(ctx, {
+            aiBusy: false,
+            saving: false,
+            aiProjectScope: linked,
+            ai32Id: 'recovery-chat',
+            ai32Unsaved: false,
+            aiHistory: [turn],
+            aiLast: original,
+            state: {
+                projects: [{
+                    id: 'existing',
+                    title: 'Existing production',
+                    productionType: 'Photography',
+                    shots: [],
+                    checklist: []
+                }],
+                events: [],
+                ai_chats: [{
+                    id: 'recovery-chat',
+                    title: 'Synthetic recovery conversation',
+                    projectId: linked,
+                    turns: JSON.stringify([turn])
+                }]
+            },
+            ai32Current: () => ctx.state.ai_chats.find(
+                c => c.id === ctx.ai32Id
+            ),
+            ai32Turns: c => JSON.parse(c?.turns || '[]'),
+            ai32Sync: () => {},
+            aiProjectSwitch: id => {
+                ctx.aiProjectScope = id;
+                return true;
+            },
+            aiProjectRemember: () => {},
+            render: () => {},
+            toast: message => notices.push(message),
+            confirm: () => approved,
+            uid: () => 'recovery-test-' + (++sequence),
+            go: route => navigation.push(route),
+            $: selector => {
+                if (selector === '#ai-associate-chat')
+                    return associationField;
+
+                if (
+                    selector ===
+                    '#modal-fields [name=destination]'
+                ) return destinationField;
+
+                return null;
+            },
+            openModal: (title, html, callback) => {
+                currentReview = {title, html, callback};
+            },
+            update: async mutate => {
+                calls++;
+
+                const candidate = JSON.parse(
+                    JSON.stringify(ctx.state)
+                );
+
+                mutate(candidate);
+
+                if (!saveOK)
+                    return false;
+
+                ctx.state = candidate;
+                return true;
+            }
+        });
+    }
+
+    function snapshot() {
+        return JSON.stringify(ctx.state);
+    }
+
+    function open() {
+        ctx.ai36ReviewRecovery();
+        assert(currentReview);
+        assert.match(
+            currentReview.html,
+            /Recovered production draft/
+        );
+    }
+
+    reset();
+
+    const beforeOpen = snapshot();
+
+    open();
+
+    assert.equal(calls, 0);
+    assert.equal(snapshot(), beforeOpen);
+
+    console.log('PASS: Recovery review opens without writes');
+
+    approved = false;
+
+    assert.equal(
+        await currentReview.callback(recoveryForm),
+        false
+    );
+
+    assert.equal(calls, 0);
+    assert.equal(snapshot(), beforeOpen);
+
+    console.log('PASS: Cancelled recovered plan preserves workspace');
+
+    approved = true;
+
+    assert.equal(
+        await currentReview.callback(recoveryForm),
+        true
+    );
+
+    assert.equal(calls, 1);
+    assert.equal(ctx.state.projects.length, 2);
+
+    const created = ctx.state.projects[1];
+
+    assert.equal(created.title, recoveryForm.title);
+    assert.equal(created.productionType, 'Hybrid');
+    assert.equal(created.checklist.length, 2);
+    assert.equal(ctx.state.events.length, 1);
+    assert.equal(ctx.state.events[0].projectId, created.id);
+
+    assert.equal(
+        JSON.parse(ctx.state.ai_chats[0].turns)[0].answer,
+        original
+    );
+
+    console.log('PASS: Recovered plan saved with original response preserved');
+
+    reset();
+    open();
+
+    ctx.ai32Id = 'different-chat';
+
+    const changedChat = snapshot();
+
+    assert.equal(
+        await currentReview.callback(recoveryForm),
+        false
+    );
+
+    assert.equal(calls, 0);
+    assert.equal(snapshot(), changedChat);
+    assert.match(notices.at(-1), /conversation changed/i);
+
+    console.log('PASS: Stale conversation save rejected');
+
+    reset();
+    open();
+
+    const duplicateChat = {
+        ...ctx.state.ai_chats[0],
+        id: 'identical-chat'
+    };
+
+    ctx.state.ai_chats.push(duplicateChat);
+    ctx.ai32Id = duplicateChat.id;
+
+    const identicalBefore = snapshot();
+
+    assert.equal(
+        await currentReview.callback(recoveryForm),
+        false
+    );
+
+    assert.equal(calls, 0);
+    assert.equal(snapshot(), identicalBefore);
+
+    console.log('PASS: Identical response in another chat rejected');
+
+    reset('existing');
+    open();
+
+    ctx.state.projects[0].archived = true;
+
+    const archivedBefore = snapshot();
+
+    assert.equal(
+        await currentReview.callback({
+            ...recoveryForm,
+            destination: 'existing'
+        }),
+        false
+    );
+
+    assert.equal(calls, 0);
+    assert.equal(snapshot(), archivedBefore);
+
+    console.log('PASS: Archived destination save rejected');
+
+    reset('existing');
+
+    ctx.state.projects[0].archived = true;
+
+    ctx.ai36ReviewRecovery();
+
+    assert.equal(currentReview, null);
+    assert.equal(calls, 0);
+
+    console.log('PASS: Archived linked project review blocked');
+
+    reset();
+    open();
+
+    const originalTurns = ctx.state.ai_chats[0].turns;
+
+    assert.equal(
+        await currentReview.callback({
+            ...recoveryForm,
+            associate: 'yes'
+        }),
+        true
+    );
+
+    const associated = ctx.state.projects[1];
+
+    assert.equal(
+        ctx.state.ai_chats[0].projectId,
+        associated.id
+    );
+
+    assert.equal(
+        ctx.state.ai_chats[0].turns,
+        originalTurns
+    );
+
+    console.log('PASS: Recovered plan and original chat associated');
+
+    reset('existing');
+
+    ctx.state.projects[0].checklist.push({
+        id: 'original-task',
+        text: 'Prepare camera',
+        done: true
+    });
+
+    open();
+
+    assert.equal(
+        await currentReview.callback({
+            ...recoveryForm,
+            destination: 'existing'
+        }),
+        true
+    );
+
+    assert.equal(ctx.state.projects[0].checklist.length, 2);
+
+    assert.equal(
+        ctx.state.projects[0].checklist[0].id,
+        'original-task'
+    );
+
+    assert.equal(
+        ctx.state.projects[0].checklist[0].done,
+        true
+    );
+
+    assert.equal(
+        ctx.state.projects[0].productionType,
+        'Photography'
+    );
+
+    console.log('PASS: Duplicate tasks and existing classification preserved');
+
+    reset();
+    open();
+
+    saveOK = false;
+
+    const failedBefore = snapshot();
+
+    assert.equal(
+        await currentReview.callback(recoveryForm),
+        false
+    );
+
+    assert.equal(calls, 1);
+    assert.equal(snapshot(), failedBefore);
+    assert(currentReview);
+
+    console.log('PASS: Failed recovery save preserves workspace and review');
+
+    reset();
+    open();
+
+    ctx.aiHistory[0].incompleteReason =
+        'max_output_tokens';
+
+    const interruptedBefore = snapshot();
+
+    assert.equal(
+        await currentReview.callback(recoveryForm),
+        false
+    );
+
+    assert.equal(calls, 0);
+    assert.equal(snapshot(), interruptedBefore);
+
+    console.log('PASS: Provider interruption blocks pending recovery save');
+
+    console.log(
+        '=== RC16 RECOVERED PLAN SAVE TESTS PASSED ==='
+    );
+}
+
+
+async function verifyMetadataReview() {
+    const plan = [
+        '## Production type',
+        'Hybrid',
+        '',
+        '## Project format',
+        'YouTube video',
+        '',
+        '## Target publish date',
+        '2030-01-15',
+        '',
+        '[[TITLE]]',
+        'Synthetic metadata production',
+        '[[END]]',
+        '[[DESCRIPTION]]',
+        'Synthetic production notes',
+        '[[END]]',
+        '[[CHECKLIST]]',
+        'Prepare equipment',
+        '[[END]]'
+    ].join('\n');
+
+    let modal;
+    let fields;
+    let writes = 0;
+    let sequence = 0;
+
+    const notices = [];
+
+    function reset(answer) {
+        modal = null;
+        fields = {};
+        writes = 0;
+        notices.length = 0;
+
+        Object.assign(ctx, {
+            aiBusy: false,
+            saving: false,
+            aiLast: answer,
+            aiProjectScope: '',
+            ai32Id: '',
+            ai32Unsaved: false,
+            aiHistory: [],
+            ai32Current: () => null,
+            state: {
+                projects: [{
+                    id: 'existing-metadata',
+                    title: 'Original project',
+                    productionType: 'Photography',
+                    type: 'Other',
+                    date: '2030-03-01',
+                    description: 'Original notes',
+                    shots: [],
+                    checklist: []
+                }],
+                events: [],
+                ai_chats: []
+            },
+            field: (label, name, value) => {
+                fields[name] = value;
+                return '';
+            },
+            selectField: (label, name, options, value) => {
+                fields[name] = value;
+                fields[name + 'Options'] = options;
+                return '';
+            },
+            openModal: (title, html, callback) => {
+                modal = {title, html, callback};
+            },
+            toast: message => {
+                notices.push(message);
+                console.log(
+                    'METADATA REVIEW DIAGNOSTIC:',
+                    message
+                );
+            },
+            confirm: () => true,
+            uid: () => 'metadata-test-' + (++sequence),
+            go: () => {},
+            update: async mutate => {
+                writes++;
+                const next = JSON.parse(
+                    JSON.stringify(ctx.state)
+                );
+                mutate(next);
+                ctx.state = next;
+                return true;
+            }
+        });
+
+        ctx.ai33Draft();
+
+        assert(modal);
+        assert.equal(writes, 0);
+    }
+
+    reset(plan);
+
+    assert.equal(fields.productionType, 'Hybrid');
+    assert.equal(fields.type, 'YouTube video');
+    assert.equal(fields.date, '2030-01-15');
+    assert.equal(fields.title, 'Synthetic metadata production');
+    assert.equal(fields.description, 'Synthetic production notes');
+
+    assert.match(modal.html, /Project metadata/);
+    assert.match(modal.html, /Hybrid/);
+
+    console.log('PASS: Explicit metadata populates production review');
+
+    function form(overrides = {}) {
+        return {
+            destination: 'new',
+            title: fields.title,
+            description: fields.description,
+            productionType: fields.productionType,
+            type: fields.type,
+            date: fields.date,
+            shots: fields.shots,
+            checklist: fields.checklist,
+            events: fields.events,
+            associate: '',
+            ...overrides
+        };
+    }
+
+    assert.equal(await modal.callback(form()), true);
+    assert.equal(writes, 1);
+
+    const created = ctx.state.projects[1];
+
+    assert.equal(created.productionType, 'Hybrid');
+    assert.equal(created.type, 'YouTube video');
+    assert.equal(created.date, '2030-01-15');
+
+    console.log('PASS: Reviewed metadata saved to new project');
+
+    reset(plan);
+
+    assert.equal(await modal.callback(form({
+        productionType: 'Photography',
+        type: 'Other',
+        date: '2030-02-01'
+    })), true);
+
+    assert.equal(
+        ctx.state.projects[1].productionType,
+        'Photography'
+    );
+
+    assert.equal(ctx.state.projects[1].type, 'Other');
+    assert.equal(ctx.state.projects[1].date, '2030-02-01');
+
+    console.log('PASS: Creator metadata overrides respected');
+
+    reset(plan);
+
+    const existingBefore = JSON.parse(
+        JSON.stringify(ctx.state.projects[0])
+    );
+
+    assert.equal(await modal.callback(form({
+        destination: 'existing-metadata'
+    })), true);
+
+    const existingAfter = ctx.state.projects[0];
+
+    for (const key of [
+        'title',
+        'description',
+        'productionType',
+        'type',
+        'date'
+    ]) {
+        assert.equal(
+            existingAfter[key],
+            existingBefore[key]
+        );
+    }
+
+    assert.equal(existingAfter.checklist.length, 1);
+
+    console.log('PASS: Existing project metadata preserved');
+
+    reset([
+        '[[TITLE]]',
+        'Unclassified synthetic plan',
+        '[[END]]',
+        '[[CHECKLIST]]',
+        'Prepare equipment',
+        '[[END]]'
+    ].join('\n'));
+
+    assert.equal(fields.productionType, '');
+    assert.equal(fields.type, '');
+    assert.equal(fields.date, '');
+
+    assert.equal(fields.productionTypeOptions[0], '');
+    assert.equal(fields.typeOptions[0], '');
+
+    assert.match(modal.html, /Not detected/);
+
+    assert.equal(await modal.callback(form()), false);
+    assert.equal(writes, 0);
+
+    console.log('PASS: Missing metadata requires explicit selection');
+
+    assert.equal(await modal.callback(form({
+        productionType: 'Hybrid',
+        type: 'Other'
+    })), true);
+
+    console.log('PASS: Manual metadata selection permits import');
+
+    reset(plan.replace(
+        '## Production type\nHybrid',
+        '## Production type\nHybrid\n\n' +
+        '## Production type\nPhotography'
+    ));
+
+    assert.equal(fields.productionType, '');
+    assert.match(modal.html, /conflicting values/i);
+
+    assert.equal(await modal.callback(form()), false);
+    assert.equal(writes, 0);
+
+    console.log('PASS: Conflicting metadata requires review');
+
+    reset(plan.replace('2030-01-15', '2030-02-30'));
+
+    assert.equal(fields.date, '');
+    assert.match(modal.html, /unsupported or invalid value/i);
+
+    console.log('PASS: Invalid publish date remains blank');
+
+    reset('');
+
+    assert.equal(fields.productionType, '');
+    assert.equal(fields.type, '');
+    assert.equal(fields.date, '');
+    assert.equal(writes, 0);
+
+    console.log('PASS: Manual production plan remains available');
+
+    console.log('=== RC16 METADATA REVIEW TESTS PASSED ===');
+}
+
+verifyRealPlanSave().then(verifyRecoveredPlanSave).then(verifyMetadataReview).catch(error => {
     console.error(error);
     process.exitCode = 1;
 });

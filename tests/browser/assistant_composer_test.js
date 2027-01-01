@@ -317,7 +317,7 @@ async function main() {
 
         assert.equal(await evaluate(
             "document.querySelector('#ai-question').maxLength"
-        ),3000);
+        ),4000);
 
         console.log('PASS: Single composer beneath conversation');
 
@@ -325,7 +325,7 @@ async function main() {
 
         assert.equal(await evaluate(
             "document.querySelector('#ai-question-count').textContent"
-        ),'22 / 3000 characters');
+        ),'22 / 4000 characters');
 
         await submit();
 

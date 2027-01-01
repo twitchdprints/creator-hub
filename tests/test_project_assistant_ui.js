@@ -250,6 +250,7 @@ const history = [
 const originalHistory = JSON.stringify(history);
 
 const orderContext = vm.createContext({
+    ai32ResponseDiagnostic:()=>null,
     aiHistory:history,
     aiProjectScope:'',
     ai32Id:'conversation-1',
