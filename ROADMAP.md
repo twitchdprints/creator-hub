@@ -54,7 +54,19 @@ Status: Implemented and Sandbox-accepted.
 
 ### Phase 1B — WF-003: Project default camera presets
 
-Status: Next development workstream.
+Status: Implemented and isolated browser-accepted.
+Physical Sandbox acceptance pending.
+
+- Implementation checkpoint: `596d070`.
+- Browser acceptance checkpoint: `1d83cab`.
+- Dedicated regression: 40/40 tests.
+- Full automated regression: 420 PASS messages.
+- All six isolated browser suites passed.
+- Desktop and mobile screenshot inspection completed.
+- Saved project defaults are independent snapshots.
+- Library edits and deletion do not alter saved defaults.
+- Checklist tasks and AI imports do not inherit defaults.
+- Deployment deferred pending DEV power stability.
 
 - Optional project-level default camera preset.
 - Reuse the existing saved camera preset library.
@@ -67,7 +79,7 @@ Status: Next development workstream.
 
 ### Phase 1C — WF-004: Bulk preset assignment
 
-Status: Approved, pending implementation.
+Status: Approved, next isolated development workstream.
 
 - Extend existing bulk shot selection and management.
 - Support filling missing technical settings.

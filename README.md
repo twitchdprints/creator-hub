@@ -54,6 +54,16 @@ Automated regression, five isolated browser suites, physical
 desktop and mobile acceptance, Studio Display acceptance and
 final workspace integrity verification passed.
 
+RC.15 Phase 1B (WF-003) implementation, automated
+regression and isolated browser acceptance are complete.
+
+Optional project default camera presets populate newly created
+manual shots using independent settings snapshots. Existing
+shots and individual overrides remain unchanged.
+
+Physical Sandbox acceptance remains pending while DEV power
+stability is addressed.
+
 RC.14 remains the accepted production release.
 RC.15 production deployment has not been authorized.
 

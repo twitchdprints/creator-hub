@@ -33,11 +33,40 @@
 - Independent Lenovo rollback archive verified.
 - Accepted application checkpoint: `3f31237`.
 
+### Phase 1B — Project default camera presets (WF-003)
+
+- Optional project-level default camera preset.
+- Independent snapshots of existing library presets.
+- Automatic settings inheritance for new manual shots.
+- Individual shot overrides remain independent.
+- Explicit default replacement, refresh and removal.
+- Existing shots remain unchanged when defaults change.
+- Saved snapshots survive library edits and deletion.
+- Checklist tasks and AI imports remain unaffected.
+- Legacy projects without camera defaults remain compatible.
+- Existing archive and read-only protections retained.
+
+### Phase 1B validation
+
+- Dedicated backend regression: 20/20.
+- Dedicated frontend regression: 20/20.
+- Full automated regression: 420 PASS messages.
+- Six isolated Chromium browser suites passed.
+- Zero reported browser runtime errors.
+- Original synthetic workspace restored exactly.
+- Responsive layout checks passed at 1440, 1024, 768
+  and 390 CSS pixels.
+- Desktop and mobile screenshot inspection completed.
+- Implementation checkpoint: `596d070`.
+- Browser acceptance checkpoint: `1d83cab`.
+- Physical Sandbox acceptance remains pending.
+
 ### Development status
 
 - Phase 1A Sandbox acceptance complete December 31, 2026.
-- Phase 1B (WF-003): project default camera presets, next.
-- Phase 1C (WF-004): bulk preset assignment, pending.
+- Phase 1B implemented and browser-accepted December 31, 2026.
+- Phase 1B physical Sandbox acceptance deferred.
+- Phase 1C (WF-004): bulk preset assignment, next.
 - Phase 1D (WF-005): camera settings consistency, pending.
 - RC.14 remains the accepted production release.
 - No RC.15 production deployment authorized.
