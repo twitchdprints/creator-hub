@@ -655,7 +655,24 @@ let aiComposerConfigOpen=false;
 let aiUsagePanelOpen=false;
 let aiHistoryPanelOpen=false;
 
-function aiPage(inProject=false){ai32Sync();return aiProjectBanner(inProject)+(inProject?'':head('AI-ASSISTED PRODUCTION',"Creator's Assistant",'Plan, create and review your content with your personal AI assistant.'))+`<details id="ai-usage-panel" class="panel ai-secondary-panel" ${aiUsagePanelOpen?'open':''}><summary>AI connection &amp; usage</summary><div class="ai-secondary-body"><div class="panel-head ai-usage-actions"><div><button class="btn ghost small" id="ai32-rates">Set cost rates</button> <button class="btn ghost small" id="ai-status-refresh">Refresh status</button></div></div><p id="ai-status" class="muted" role="status">Checking AI configuration…</p><p class="muted small-text">Uses the OpenAI API, not your ChatGPT subscription. Local request caps limit calls, not dollar spending. Data is sent to OpenAI only on consent or if weekly reports are enabled.</p><div id="ai32-cost"></div></div></details>${ai32Toolbar()}<div class="ai32-layout ai-composer-layout"><section class="panel"><div class="panel-head">
+// RC.16: communicate unavailable imports before interaction.
+// Existing import guards remain authoritative.
+function ai36ImportAvailability(source, turn) {
+    const reason = turn && turn.answer === source
+        ? turn.incompleteReason
+        : null;
+
+    const blocked = Boolean(reason) || ai32Incomplete(source);
+
+    return {
+        blocked,
+        message: blocked
+            ? 'Normal import is unavailable for this response. Use the recovery review if offered, continue the conversation for a complete plan, or create a manually reviewed draft.'
+            : 'Review shots and checklist items before adding them to your project. Nothing is imported until you confirm.'
+    };
+}
+
+function aiPage(inProject=false){ai32Sync();const importAvailability=ai36ImportAvailability(aiLast,aiHistory.at(-1));return aiProjectBanner(inProject)+(inProject?'':head('AI-ASSISTED PRODUCTION',"Creator's Assistant",'Plan, create and review your content with your personal AI assistant.'))+`<details id="ai-usage-panel" class="panel ai-secondary-panel" ${aiUsagePanelOpen?'open':''}><summary>AI connection &amp; usage</summary><div class="ai-secondary-body"><div class="panel-head ai-usage-actions"><div><button class="btn ghost small" id="ai32-rates">Set cost rates</button> <button class="btn ghost small" id="ai-status-refresh">Refresh status</button></div></div><p id="ai-status" class="muted" role="status">Checking AI configuration…</p><p class="muted small-text">Uses the OpenAI API, not your ChatGPT subscription. Local request caps limit calls, not dollar spending. Data is sent to OpenAI only on consent or if weekly reports are enabled.</p><div id="ai32-cost"></div></div></details>${ai32Toolbar()}<div class="ai32-layout ai-composer-layout"><section class="panel"><div class="panel-head">
     <h2>Conversation</h2>
     <div class="form-field">
         <label for="ai-conversation-order">Conversation order</label>
@@ -669,10 +686,10 @@ function aiPage(inProject=false){ai32Sync();return aiProjectBanner(inProject)+(i
     ${ai36RecoveryActionMarkup()}
     <p class="small-text"><strong>Import into your project</strong></p>
     <div class="card-bottom">
-        <button type="button" class="btn primary" id="ai-approve">Review &amp; Import Tasks</button>
-        <button type="button" class="btn ghost" id="ai33-plan">Review Production Plan</button>
+        <button type="button" class="btn primary" id="ai-approve" aria-describedby="ai-import-guidance" ${importAvailability.blocked?'disabled':''}>Review &amp; Import Tasks</button>
+        <button type="button" class="btn ghost" id="ai33-plan" aria-describedby="ai-import-guidance" ${importAvailability.blocked?'disabled':''}>Review Production Plan</button>
     </div>
-    <p class="muted small-text">Review shots and checklist items before adding them to your project. Nothing is imported until you confirm.</p>
+    <p id="ai-import-guidance" class="muted small-text">${esc(importAvailability.message)}</p>
     <p class="small-text"><strong>Response actions</strong></p>
     <div class="card-bottom">
         <button type="button" class="btn ghost" id="ai31-copy">Copy Response</button>

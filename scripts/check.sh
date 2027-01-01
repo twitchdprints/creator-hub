@@ -73,6 +73,7 @@ node tests/test_review_save_integration_ui.js
 node tests/test_plan_import_resilience.js
 node tests/test_structured_checklist_import.js
 node tests/test_structured_response_recovery.js
+node tests/test_ai_import_availability.js
 
 PYTHONPATH=. python3 tests/test_studio_permissions.py
 
