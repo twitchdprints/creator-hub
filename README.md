@@ -41,6 +41,24 @@ browser runner. WSL2 is not a runtime requirement.
 See [browser QA documentation](tests/browser/README.md).
 See [RC.14 release notes](docs/releases/v0.3.2-rc.14.md).
 
+## Current development — RC.15
+
+RC.15 Phase 1A (WF-002) is implemented and Sandbox-accepted
+as of December 31, 2026.
+
+Production classification supports Photography, Videography
+and Hybrid workflows independently of content format and
+project status. Existing unclassified projects remain compatible.
+
+Automated regression, five isolated browser suites, physical
+desktop and mobile acceptance, Studio Display acceptance and
+final workspace integrity verification passed.
+
+RC.14 remains the accepted production release.
+RC.15 production deployment has not been authorized.
+
+See [RC.15 development notes](docs/releases/v0.3.2-rc.15.md).
+
 ## Start a fresh sandbox
 
 Requirements: Python 3 (tested on 3.13.5 in the build environment), a modern browser. Node.js is useful for JS syntax checks. No pip dependencies.

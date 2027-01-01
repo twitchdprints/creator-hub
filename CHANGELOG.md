@@ -1,5 +1,49 @@
 # Changelog
 
+## v0.3.2-rc.15 - In development
+
+### Phase 1A — Production classification (WF-002)
+
+- Photography, Videography and Hybrid production types.
+- Production classification independent of content format
+  and project status.
+- Optional classification with legacy project compatibility.
+- New manual projects default to Videography and may be
+  explicitly left Unclassified.
+- Production-aware starter checklists and checklist headings.
+- Classification editing preserves existing shots, tasks,
+  completion state and project metadata.
+- Classification labels in Management and Studio Display.
+- Classification-aware project search and printable worksheets.
+- Production classification included in AI planning context.
+- Existing project archive and read-only protections retained.
+
+### Phase 1A validation
+
+- Full automated regression: 400 PASS messages.
+- Dedicated backend and frontend classification regression.
+- Five isolated Chromium browser suites passed on Lenovo WSL2.
+- Zero reported browser runtime exceptions in final runs.
+- Physical desktop and mobile acceptance completed.
+- Studio Display functioning confirmed.
+- Temporary Sandbox test projects removed.
+- Workspace revision advanced from 145 to 159.
+- Original workspace content and checksum restored exactly.
+- SQLite integrity and all five changed runtime files verified.
+- Independent Lenovo rollback archive verified.
+- Accepted application checkpoint: `3f31237`.
+
+### Development status
+
+- Phase 1A Sandbox acceptance complete December 31, 2026.
+- Phase 1B (WF-003): project default camera presets, next.
+- Phase 1C (WF-004): bulk preset assignment, pending.
+- Phase 1D (WF-005): camera settings consistency, pending.
+- RC.14 remains the accepted production release.
+- No RC.15 production deployment authorized.
+
+See [RC.15 development notes](docs/releases/v0.3.2-rc.15.md).
+
 ## v0.3.2-rc.14 - December 29, 2026
 
 ### Project workflow
