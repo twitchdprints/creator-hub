@@ -128,7 +128,7 @@ with sqlite3.connect(db) as conn:
     # Include existing preset schema defaults before
     # recording the synthetic workspace baseline.
     for preset in state.get('presets', []):
-        for field in ('audio', 'lut', 'mist', 'nd'):
+        for field in ('audio', 'lut', 'mist', 'nd', 'cpl'):
             preset.setdefault(field, '')
 
     if not server.valid_state(state):

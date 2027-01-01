@@ -781,11 +781,49 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
 // V3.1 phase 3: review-first production tools.
 const ai33Levels={flexible:'Use saved preferences',recovery:'Recovery / rest',light:'Light',moderate:'Moderate',productive:'Productive'};
 let ai33Level='flexible';
-const ai33Fields=[["focal","Focal length"],["fps","Frame rate"],["shutter","Shutter"],["aperture","Aperture"],["lighting","Lighting"],["movement","Movement"],["duration","Clip duration"],["body","Camera body"],["lens","Lens"],["resolution","Resolution"],["iso","ISO"],["wb","White balance"],["profile","Color profile"],["focus","Focus mode"],["stabilization","Stabilization"],["orientation","Recording orientation"],["preset","Camera preset"],["exposure","Exposure compensation"],["nd","ND filter"]];
+const ai33Fields=[["focal","Focal length"],["fps","Frame rate"],["shutter","Shutter"],["aperture","Aperture"],["lighting","Lighting"],["movement","Movement"],["duration","Clip duration"],["body","Camera body"],["lens","Lens"],["resolution","Resolution"],["iso","ISO"],["wb","White balance"],["profile","Color profile"],["focus","Focus mode"],["stabilization","Stabilization"],["orientation","Recording orientation"],["preset","Camera preset"],["exposure","Exposure compensation"],["nd","ND / VND filter"],["mist","Mist filter"],["lut","LUT"],["audio","Audio"],["cpl","CPL filter"]];
+
+// WF-005 — Presentation order is independent of import order.
+const ai33FieldGroups = [
+    ['Camera & capture', [
+        'body','lens','focal','resolution','fps',
+        'shutter','aperture','iso','exposure'
+    ]],
+    ['Color & filters', [
+        'wb','profile','nd','mist','cpl','lut'
+    ]],
+    ['Focus & recording', [
+        'focus','stabilization','orientation','audio','preset'
+    ]],
+    ['Creative direction', [
+        'lighting','movement','duration'
+    ]]
+];
+
+function ai33GroupedFields(camera = {}, prefix = ''){
+    const labels = Object.fromEntries(ai33Fields);
+
+    return '<div class="wf005-camera-groups">' +
+        ai33FieldGroups.map(([title,keys]) =>
+            '<fieldset class="wf005-camera-group">' +
+            '<legend>' + esc(title) + '</legend>' +
+            '<div class="wf005-camera-grid">' +
+            keys.map(key =>
+                field(
+                    labels[key],
+                    prefix + key,
+                    camera?.[key] || ''
+                )
+            ).join('') +
+            '</div></fieldset>'
+        ).join('') +
+        '</div>';
+}
+
 function ai33Workload(){return `<div class="form-field"><label for="ai33-workload">Workload for this request</label><select id="ai33-workload">${Object.entries(ai33Levels).map(([k,v])=>`<option value="${k}" ${k===ai33Level?'selected':''}>${esc(v)}</option>`).join('')}</select><p class="muted small-text">A flexible planning preference, not a health recommendation. Rest whenever needed.</p></div>`;}
 function ai33Lines(s){return String(s||'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean);}
 function ai33Block(s,name){let on=false,out=[];for(const l of ai33Lines(s)){if(l.toUpperCase()===`[[${name}]]`){on=true;continue;}if(/^\[\[[A-Z]+\]\]$/i.test(l)){on=false;continue;}if(on)out.push(l.replace(/^\d+[.)]\s+/,''));}return out;}
-function ai33Shot(line){let parts=line.split('|').map(x=>x.trim());if(parts.length===1){if(!parts[0]||parts[0].length>500)throw Error('Each shot description must be 1–500 characters.');return {text:parts[0]};}if(parts.length<8||parts.length>ai33Fields.length+1||!parts[0]||parts[0].length>500||parts.slice(1).some(x=>x.length>250))throw Error('Invalid structured shot. Use the legacy 8 columns or up to 20 columns in the displayed order; leave unknown fields blank.');return {text:parts[0],camera:Object.fromEntries(ai33Fields.map(([k],i)=>[k,parts[i+1]||'']))};}
+function ai33Shot(line){let parts=line.split('|').map(x=>x.trim());if(parts.length===1){if(!parts[0]||parts[0].length>500)throw Error('Each shot description must be 1–500 characters.');return {text:parts[0]};}if(parts.length<8||parts.length>ai33Fields.length+1||!parts[0]||parts[0].length>500||parts.slice(1).some(x=>x.length>250))throw Error('Invalid structured shot. Use the legacy 8 columns or up to 24 columns in the displayed order; leave unknown fields blank.');return {text:parts[0],camera:Object.fromEntries(ai33Fields.map(([k],i)=>[k,parts[i+1]||'']))};}
 function ai33Date(s){return /^\d{4}-\d{2}-\d{2}$/.test(s)&&!isNaN(Date.parse(s+'T00:00:00Z'))&&new Date(s+'T00:00:00Z').toISOString().slice(0,10)===s;}
 function ai33Event(line,i){return ai34Event(line,i);}
 
@@ -1588,7 +1626,7 @@ function ai33Draft(source=aiLast){if(aiBusy)return;if(ai32Incomplete(source)){to
     );
 }
 function ai33ShotDetails(t){if(!t.camera)return '';return `<span class="ai33-shot-settings">${ai33Fields.filter(([k])=>t.camera[k]).map(([k,label])=>`<span><b>${esc(label)}:</b> ${esc(t.camera[k])}</span>`).join('')}</span>`;}
-function ai33EditShot(p,t){openModal('Edit shot',field('Shot description','text',t.text,'text',true)+ai35PresetTools('ai35-project',p.shots[p.shots.findIndex(x=>x.id===t.id)-1])+'<div class="unbound-shot-grid">'+ai33Fields.map(([k,label])=>field(label,k,t.camera?.[k]||'')).join('')+'</div>',f=>{if(!f.text.trim()||ai33Fields.some(([k])=>f[k].length>250)){toast('Enter a description; settings must be at most 250 characters each.',true);return false;}return update(s=>{const x=s.projects.find(z=>z.id===p.id).shots.find(z=>z.id===t.id);x.text=f.text.trim();x.camera=Object.fromEntries(ai33Fields.map(([k])=>[k,f[k].trim()]));},'Shot updated.');});ai35BindPreset('ai35-project','',p.shots[p.shots.findIndex(x=>x.id===t.id)-1]);}
+function ai33EditShot(p,t){openModal('Edit shot',field('Shot description','text',t.text,'text',true)+ai35PresetTools('ai35-project',p.shots[p.shots.findIndex(x=>x.id===t.id)-1])+'<div class="unbound-shot-grid">'+ai33GroupedFields(t.camera)+'</div>',f=>{if(!f.text.trim()||ai33Fields.some(([k])=>f[k].length>250)){toast('Enter a description; settings must be at most 250 characters each.',true);return false;}return update(s=>{const x=s.projects.find(z=>z.id===p.id).shots.find(z=>z.id===t.id);x.text=f.text.trim();x.camera=Object.fromEntries(ai33Fields.map(([k])=>[k,f[k].trim()]));},'Shot updated.');});ai35BindPreset('ai35-project','',p.shots[p.shots.findIndex(x=>x.id===t.id)-1]);}
 function ai33Print(id){if(!state.projects.some(p=>p.id===id))return;window.open('/worksheet34.html#'+encodeURIComponent(id),'_blank','noopener');}
 document.addEventListener('change',e=>{if(e.target.id==='ai33-workload')ai33Level=e.target.value;});
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||!loaded||saving)return;if(b.id==='ai33-plan')ai33Draft();if(b.id==='ai33-empty')ai33Draft('');if(b.dataset.ai33Print)ai33Print(b.dataset.ai33Print);});
@@ -1637,7 +1675,7 @@ function ai34Film(id){
  function edit(shotId){
   if(!active())return;const result=getShot();if(!result)return;const {q,t}=result;if(t.id!==shotId)return;
   ai34ModalMessage('',false);
-  body.innerHTML=`<div class="ai34-film-title"><span class="eyebrow">EDIT SHOT ${current+1} / ${q.shots.length}</span><h2>Edit shot</h2></div><p class="muted">Changes save to this project. Completion status and shot order stay the same.</p><div class="ai34-film-edit-fields">${field('Shot description','ai34-edit-text',t.text,'textarea',true)}${ai35PresetTools('ai35-film',q.shots[current-1])}<div class="ai34-film-edit-grid">${ai33Fields.map(([k,label])=>field(label,'ai34-edit-'+k,t.camera?.[k]||'')).join('')}</div></div><div class="ai34-film-edit-error ai34-message error" id="ai34-edit-error" role="alert" hidden></div><div class="ai34-film-actions ai34-film-edit-actions"><button type="button" class="btn ghost" id="ai34-edit-cancel">Discard edits / back to shot</button><button type="button" class="btn primary" id="ai34-edit-save">Save shot</button></div>`;
+  body.innerHTML=`<div class="ai34-film-title"><span class="eyebrow">EDIT SHOT ${current+1} / ${q.shots.length}</span><h2>Edit shot</h2></div><p class="muted">Changes save to this project. Completion status and shot order stay the same.</p><div class="ai34-film-edit-fields">${field('Shot description','ai34-edit-text',t.text,'textarea',true)}${ai35PresetTools('ai35-film',q.shots[current-1])}${ai33GroupedFields(t.camera,'ai34-edit-')}</div><div class="ai34-film-edit-error ai34-message error" id="ai34-edit-error" role="alert" hidden></div><div class="ai34-film-actions ai34-film-edit-actions"><button type="button" class="btn ghost" id="ai34-edit-cancel">Discard edits / back to shot</button><button type="button" class="btn primary" id="ai34-edit-save">Save shot</button></div>`;
   ai35BindPreset('ai35-film','ai34-edit-',q.shots[current-1]);
   const text=$('#f-ai34-edit-text');text.maxLength=500;
   for(const [k] of ai33Fields)$('#f-ai34-edit-'+k).maxLength=250;
@@ -1665,7 +1703,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
 
 
 // V3.1.5 structured camera imports
-const ai35Order='description | focal length | fps | shutter | aperture | lighting | movement | duration | camera body | lens | resolution | ISO | white balance | color profile | focus | stabilization | orientation | preset | exposure compensation | ND filter';
+const ai35Order='description | focal length | fps | shutter | aperture | lighting | movement | duration | camera body | lens | resolution | ISO | white balance | color profile | focus | stabilization | orientation | preset | exposure compensation | ND / VND filter | mist filter | LUT | audio | CPL filter';
 const ai35Technical=ai33Fields.map(([k])=>k).filter(k=>!['lighting','movement','duration'].includes(k));
 // WF-003 — Shared library-to-shot camera settings mapping.
 function cameraPresetSettings(preset){
@@ -1709,7 +1747,8 @@ function projectPresetSnapshot(preset){
         'focal','fps','shutter','aperture',
         'body','lens','resolution','iso','wb',
         'profile','focus','stabilization',
-        'orientation','preset','nd'
+        'orientation','preset','nd',
+        'mist','lut','audio','cpl'
     ];
 
     const snapshot = Object.fromEntries(
@@ -1949,7 +1988,7 @@ function bulkCameraPresetPreview(plan){
 function ai35Serialize(t){if(!t.camera)return t.text.replace(/\|/g,' / ');return [t.text,...ai33Fields.map(([k])=>t.camera[k]||'')].map(x=>String(x).replace(/\|/g,' / ').replace(/[\r\n]+/g,' ')).join(' | ');}
 function ai35Marked(source){const cards=ai33Block(source,'SHOTCARDS');if(cards.length)return cards;return ai35Table(source);}
 function ai35Table(source,onRow=null){const lines=ai31Lines(source),out=[];let shotSection=false;
- const names={shot:'text',description:'text','shot description':'text','shot name':'text',subject:'text','focal length':'focal',focal:'focal','frame rate':'fps',fps:'fps','shutter speed':'shutter',shutter:'shutter',aperture:'aperture','lighting setup':'lighting',lighting:'lighting','camera movement':'movement',movement:'movement','clip duration':'duration',duration:'duration','notes / duration':'duration','camera body':'body',camera:'body',lens:'lens',resolution:'resolution',iso:'iso','white balance':'wb',wb:'wb','color profile':'profile','colour profile':'profile','focus mode':'focus',focus:'focus','af mode':'focus',stabilization:'stabilization',orientation:'orientation','recording orientation':'orientation',preset:'preset','camera preset':'preset','exposure compensation':'exposure','nd filter':'nd',nd:'nd'};
+ const names={shot:'text',description:'text','shot description':'text','shot name':'text',subject:'text','focal length':'focal',focal:'focal','frame rate':'fps',fps:'fps','shutter speed':'shutter',shutter:'shutter',aperture:'aperture','lighting setup':'lighting',lighting:'lighting','camera movement':'movement',movement:'movement','clip duration':'duration',duration:'duration','notes / duration':'duration','camera body':'body',camera:'body',lens:'lens',resolution:'resolution',iso:'iso','white balance':'wb',wb:'wb','color profile':'profile','colour profile':'profile','focus mode':'focus',focus:'focus','af mode':'focus',stabilization:'stabilization',orientation:'orientation','recording orientation':'orientation',preset:'preset','camera preset':'preset','exposure compensation':'exposure','nd filter':'nd',nd:'nd','vnd':'nd','vnd filter':'nd','nd / vnd filter':'nd','mist filter':'mist',mist:'mist','lut':'lut','lookup table':'lut','audio':'audio','audio settings':'audio','audio setup':'audio','cpl':'cpl','cpl filter':'cpl','circular polarizer':'cpl','circular polarizing filter':'cpl','polarizing filter':'cpl'};
  for(let i=0;i<lines.length-1;i++){const l=lines[i].trim();if(/^#{1,6}\s|^\*\*[^*]+\*\*:?$/.test(l)){shotSection=/shot list|shot cards|cinematic shots/i.test(l);}
   if(!l.includes('|')||!ai31Separator(lines[i+1]))continue;const headers=ai31Cells(l).map(x=>names[x.toLowerCase().replace(/\*\*/g,'').trim()]||'');if(!headers.includes('focal')&&!headers.includes('fps')&&!headers.includes('shutter'))continue;
   let j=i+2;for(;j<lines.length&&lines[j].trim().startsWith('|');j++){const cells=ai31Cells(lines[j]);if(cells.length!==headers.length)break;const t={text:'',camera:{}};headers.forEach((k,n)=>{if(!k)return;const v=cells[n].replace(/\*\*/g,'').trim();if(k==='text'&&!/^\d+$/.test(v))t.text=v;else if(k!=='text')t.camera[k]=v;});if(!t.text)t.text=t.camera.movement||'';if(!t.text&&shotSection)t.text='Shot '+(out.length+1);if(t.text&&Object.values(t.camera).some(Boolean)){if(onRow)onRow(t,cells,ai31Cells(l));out.push(ai35Serialize(t));}}i=j-1;

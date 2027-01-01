@@ -442,7 +442,14 @@ PROJECT_PRESET_SETTINGS = frozenset({
     'focal', 'fps', 'shutter', 'aperture',
     'body', 'lens', 'resolution', 'iso', 'wb',
     'profile', 'focus', 'stabilization',
-    'orientation', 'preset', 'nd'
+    'orientation', 'preset', 'nd',
+    'mist', 'lut', 'audio', 'cpl'
+})
+
+# WF-005 — Shared supported shot settings.
+# Shot-specific settings are not inherited from library presets.
+SHOT_CAMERA_SETTINGS = PROJECT_PRESET_SETTINGS | frozenset({
+    'lighting', 'movement', 'duration', 'exposure'
 })
 
 
@@ -517,7 +524,7 @@ def valid_state(s):
                         if not check_id(t) or not isinstance(t.get('text'), str) or type(t.get('done')) is not bool: return False
                         if 'camera' in t:
                             c=t['camera']
-                            if k!='shots' or not isinstance(c,dict) or not set(c)<= {'focal', 'fps', 'shutter', 'aperture', 'lighting', 'movement', 'duration', 'body', 'lens', 'resolution', 'iso', 'wb', 'profile', 'focus', 'stabilization', 'orientation', 'preset', 'exposure', 'nd'} or not all(isinstance(v,str) and len(v)<=250 for v in c.values()): return False
+                            if k!='shots' or not isinstance(c,dict) or not set(c)<= SHOT_CAMERA_SETTINGS or not all(isinstance(v,str) and len(v)<=250 for v in c.values()): return False
             elif key == 'equipment':
                 if not string_fields(x, ['name','category','condition','notes']): return False
                 if not valid_equipment_archive(x): return False

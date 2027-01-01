@@ -339,7 +339,9 @@ async function main() {
         await setField('shutter','1/50');
         await setField('aperture','f/2.8');
         await setField('profile','Canon Log 3');
+        await setField('nd','VND 2–5 stops');
         await setField('mist','1/4');
+        await setField('cpl','QA polarizer');
         await setField('lut','QA LUT');
         await setField('audio','QA microphone');
 
@@ -350,6 +352,11 @@ async function main() {
         );
 
         assert(result);
+        assert.equal(result.nd,'VND 2–5 stops');
+        assert.equal(result.mist,'1/4');
+        assert.equal(result.cpl,'QA polarizer');
+        assert.equal(result.lut,'QA LUT');
+        assert.equal(result.audio,'QA microphone');
         return result;
     }
 
@@ -503,8 +510,13 @@ async function main() {
             project,'projectPresetChoice'
         ));
 
-        for(const key of ['mist','lut','audio','notes'])
-            assert(!Object.hasOwn(snapshot.settings,key));
+        for(const key of ['nd','mist','cpl','lut','audio'])
+            assert.equal(
+                snapshot.settings[key],
+                firstPreset[key]
+            );
+
+        assert(!Object.hasOwn(snapshot.settings,'notes'));
 
         console.log('PASS project default snapshot saved');
 

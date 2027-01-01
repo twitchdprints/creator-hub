@@ -13,7 +13,14 @@ with tempfile.TemporaryDirectory() as td:
         except agent30.AgentError: pass
         r=a.ask(body); assert r['simulation'] and r['chatSaved'] and r['inputTokens']==r['outputTokens']==0
         lines=r['answer'].split('[[SHOTCARDS]]\n')[1].split('\n[[END]]')[0].splitlines()
-        assert len(lines)==4 and all(len(line.split('|'))==20 for line in lines)
+        assert len(lines)==4 and all(len(line.split('|'))==24 for line in lines)
+        first = [value.strip() for value in lines[0].split('|')]
+        assert first[20:] == [
+            'Demo mist filter',
+            'Demo LUT',
+            'Demo external microphone',
+            'Demo CPL filter'
+        ]
         assert 'Rest / Recovery' in r['answer']
 
         partial = a.ask(dict(

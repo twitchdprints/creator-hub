@@ -39,7 +39,9 @@ const preset = {
     lighting:'Do not apply',
     movement:'Do not apply',
     duration:'Do not apply',
+    nd:'VND 2–5 stops',
     mist:'1/4',
+    cpl:'QA polarizer',
     lut:'QA LUT',
     audio:'QA audio',
     exposure:'+1',
@@ -184,7 +186,7 @@ test('Empty preset values never erase existing settings',()=>{
     assert.equal(p.shots[0].camera.wb,'5600K');
 });
 
-test('Shot-specific and deferred fields remain protected',()=>{
+test('Shot-specific and unsupported fields remain protected',()=>{
     const p=fixture();
 
     assert(apply(
@@ -198,8 +200,81 @@ test('Shot-specific and deferred fields remain protected',()=>{
     assert.equal(camera.duration,'5 seconds');
     assert.equal(camera.exposure,'-1');
 
-    for(const key of ['mist','lut','audio','notes'])
-        assert(!Object.hasOwn(camera,key));
+    assert(!Object.hasOwn(camera,'notes'));
+
+    for(const key of ['nd','mist','cpl','lut','audio'])
+        assert.equal(camera[key],preset[key],key);
+});
+
+test('Expanded fill preserves each existing setting',()=>{
+    const p=fixture();
+
+    const keys=['nd','mist','cpl','lut','audio'];
+
+    for(const key of keys)
+        p.shots[0].camera[key]='Existing '+key;
+
+    assert(apply(
+        p,plan(p,['shot-one','shot-two'],'fill')
+    ));
+
+    for(const key of keys){
+        assert.equal(
+            p.shots[0].camera[key],
+            'Existing '+key
+        );
+
+        assert.equal(
+            p.shots[1].camera[key],
+            preset[key]
+        );
+    }
+});
+
+test('Expanded replacement previews exact changes',()=>{
+    const p=fixture();
+    const keys=['nd','mist','cpl','lut','audio'];
+
+    for(const key of keys)
+        p.shots[0].camera[key]='Existing '+key;
+
+    const preview=plan(p,['shot-one'],'replace');
+
+    for(const key of keys){
+        const change=preview.entries[0].changes.find(
+            c=>c.key===key
+        );
+
+        assert(change,key);
+        assert.equal(change.before,'Existing '+key);
+        assert.equal(change.after,preset[key]);
+    }
+
+    assert(apply(p,preview));
+
+    for(const key of keys)
+        assert.equal(p.shots[0].camera[key],preset[key]);
+});
+
+test('Empty expanded preset values never erase settings',()=>{
+    const p=fixture();
+    const keys=['nd','mist','cpl','lut','audio'];
+    const library={...preset};
+
+    for(const key of keys){
+        p.shots[0].camera[key]='Existing '+key;
+        library[key]='';
+    }
+
+    assert(apply(
+        p,plan(p,['shot-one'],'replace',library)
+    ));
+
+    for(const key of keys)
+        assert.equal(
+            p.shots[0].camera[key],
+            'Existing '+key
+        );
 });
 
 test('Legacy shots receive optional camera settings',()=>{

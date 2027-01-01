@@ -40,7 +40,12 @@ const preset = {
     camera:'QA Canon EOS R50 V',
     fps:'24',
     iso:'800',
-    shutter:'1/50'
+    shutter:'1/50',
+    nd:'VND 2–5 stops',
+    mist:'QA mist',
+    cpl:'QA polarizer',
+    lut:'QA LUT',
+    audio:'QA microphone'
 };
 
 function fixture(){
@@ -127,6 +132,22 @@ test('Preview displays before and after values',()=>{
     ]) assert(html.includes(text));
 });
 
+test('Expanded settings appear in bulk preview',()=>{
+    const html=render(plan(fixture(),'replace'));
+
+    for(const value of [
+        'ND / VND filter',
+        'Mist filter',
+        'CPL filter',
+        'LUT',
+        'Audio',
+        'QA polarizer',
+        'QA microphone'
+    ]){
+        assert(html.includes(value),value);
+    }
+});
+
 test('Fill preview excludes existing frame rate',()=>{
     const preview=plan(fixture(),'fill',['first']);
 
@@ -164,7 +185,8 @@ test('Protected settings are not offered for replacement',()=>{
     for(const entry of preview.entries){
         for(const change of entry.changes){
             assert(![
-                'lighting','movement','duration'
+                'lighting','movement','duration',
+                'exposure','notes'
             ].includes(change.key));
         }
     }

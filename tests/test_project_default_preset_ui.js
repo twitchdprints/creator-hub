@@ -40,6 +40,7 @@ const library = {
     movement: 'Do not inherit',
     duration: 'Do not inherit',
     mist: '1/4',
+    cpl: 'Circular polarizer',
     lut: 'Example LUT',
     audio: 'Example audio',
     notes: 'Private preset notes'
@@ -130,15 +131,43 @@ test('Library camera fields map to shot settings', () => {
     assert.equal(settings.nd, 'ND8');
 });
 
-test('Shot-specific and deferred settings excluded', () => {
+test('Shot-specific and unsupported settings excluded', () => {
     const settings = snapshot(library).settings;
 
     for (const key of [
         'lighting', 'movement', 'duration',
-        'mist', 'lut', 'audio', 'notes',
+        'notes',
         'exposure', 'id', 'name', 'camera'
     ]) {
         assert(!Object.hasOwn(settings, key), key);
+    }
+});
+
+test('Expanded settings independently inherited', () => {
+    const settings = snapshot(library).settings;
+    const shot = createTask(project,'shots','expanded');
+
+    for(const key of ['nd','mist','cpl','lut','audio']){
+        assert.equal(settings[key],library[key]);
+        assert.equal(shot.camera[key],library[key]);
+    }
+
+    shot.camera.cpl = 'Different polarizer';
+
+    assert.equal(
+        project.defaultCameraPreset.settings.cpl,
+        library.cpl
+    );
+});
+
+test('Empty expanded settings remain optional', () => {
+    for(const key of ['mist','lut','audio','cpl']){
+        const settings = snapshot({
+            ...library,
+            [key]: '   '
+        }).settings;
+
+        assert(!Object.hasOwn(settings,key),key);
     }
 });
 

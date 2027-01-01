@@ -163,8 +163,7 @@ class ProjectDefaultPresetTests(unittest.TestCase):
 
     def test_unsupported_settings_rejected(self):
         for key in (
-            "unknown", "notes", "mist",
-            "lut", "audio", "exposure"
+            "unknown", "notes", "exposure"
         ):
             with self.subTest(key=key):
                 self.assign()
@@ -173,6 +172,54 @@ class ProjectDefaultPresetTests(unittest.TestCase):
                 ]["settings"][key] = "Deferred"
 
                 self.assertFalse(
+                    server.valid_state(self.state)
+                )
+
+    def test_expanded_snapshot_settings(self):
+        self.assign()
+
+        settings = self.project[
+            "defaultCameraPreset"
+        ]["settings"]
+
+        settings.update({
+            "nd": "VND 2–5 stops",
+            "mist": "Black Mist 1/4",
+            "cpl": "Circular polarizer",
+            "lut": "QA LUT",
+            "audio": "External microphone"
+        })
+
+        original = copy.deepcopy(self.state)
+
+        self.assertTrue(server.valid_state(self.state))
+        self.assertEqual(self.state, original)
+
+    def test_invalid_expanded_snapshot_settings(self):
+        for key in ("mist", "lut", "audio", "cpl"):
+            for value in (
+                None, True, 123, [], {},
+                "", "   ", "x" * 251
+            ):
+                with self.subTest(key=key, value=value):
+                    self.assign()
+                    self.project[
+                        "defaultCameraPreset"
+                    ]["settings"][key] = value
+
+                    self.assertFalse(
+                        server.valid_state(self.state)
+                    )
+
+    def test_expanded_snapshot_length_boundary(self):
+        for key in ("mist", "lut", "audio", "cpl"):
+            with self.subTest(key=key):
+                self.assign()
+                self.project[
+                    "defaultCameraPreset"
+                ]["settings"][key] = "x" * 250
+
+                self.assertTrue(
                     server.valid_state(self.state)
                 )
 

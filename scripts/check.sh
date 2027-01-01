@@ -103,3 +103,6 @@ node tests/test_project_default_preset_ui.js
 node tests/test_bulk_camera_preset.js
 
 node tests/test_bulk_camera_preset_ui.js
+
+# WF-005 — Camera settings consistency
+node tests/test_camera_settings_consistency.js
