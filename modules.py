@@ -22,7 +22,7 @@ FIELDS = {
  'yt_videos': ['videoId','title','published','views','likes','comments','recordedAt'],
  'sessions': ['name','project','date','start','minutes','work','rest','notes'],
 }
-OPTIONAL = {'ai_chats':['projectId'], 'monetization':['studioDate'], 'presets':['stabilization','nd','mist','lut','focal','audio','orientation'], 'experiments':['imageA','imageB']}
+OPTIONAL = {'ai_chats':['projectId'], 'monetization':['studioDate'], 'presets':['stabilization','nd','mist','lut','focal','audio','orientation','cpl'], 'experiments':['imageA','imageB']}
 def extend(s):
     out={**s, **{k:s.get(k,[]) for k in FIELDS}}
     for k,fields in OPTIONAL.items():

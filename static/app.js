@@ -1123,7 +1123,7 @@ return head('YOUR CREATIVE WORKSPACE','Creator overview','Plan, film, edit and p
                 :'Your '+allProjects.length+' completed projects are safely archived.',
             '<div class="archive-empty-actions"><a class="btn ghost small" href="#projects/archived">View archive</a>'+btn('+ New project','new-project','ghost small')+'</div>'
         )
-        :empty('projects','Start your first project','Create a video project and organize the shots, checklist and publish date.',btn('+ New project','new-project','ghost small'))}</section></div><div class="overview-column overview-printers"></div></div></div>`;}
+        :empty('projects','Start your first project','Create a project and organize the shots, checklist and delivery date.',btn('+ New project','new-project','ghost small'))}</section></div><div class="overview-column overview-printers"></div></div></div>`;}
 const options=(arr,selected)=>arr.map(x=>`<option${x===selected?' selected':''}>${esc(x)}</option>`).join('');
 
 function projectIsArchived(p){
@@ -1299,8 +1299,8 @@ function projectSortControl(id) {
     </select>`;
 }
 
-function projectCards(){const p=sortProjectRecords(state.projects.filter(x=>projectMatchesFilter(x,filter)&&`${x.title} ${x.description} ${x.type}`.toLowerCase().includes(search.toLowerCase())),projectSortPreference.get());return p.length?`<div class="card-grid">${p.map(x=>`<article class="project-card"><div class="card-top"><span class="muted small-text">${esc(x.type)}</span>${status(x.status)}${projectIsArchived(x)?status('Archived'):''}</div><h2>${esc(x.title)}</h2><p class="card-description">${esc(x.description||'No description added.')}</p><div class="muted small-text">Publish: ${esc(pretty(x.date))}</div>${projectIsArchived(x)?`<p class="muted small-text">Archived: ${esc(projectArchiveDate(x))} · Read-only</p>`:''}${progress(x)}<div class="card-bottom project-card-actions">${projectCardActions(x)}</div></article>`).join('')}</div>`:empty('projects','No matching projects',state.projects.length?'Try changing your search or filter.':'Add your first video to start planning.',btn('+ New project','new-project','ghost small'));}
-function projects(){return head('PRODUCTION','Video projects','Manage ideas, shot lists, deadlines and production status.',btn('+ New project','new-project'))+`<div class="toolbar"><input class="search" id="project-search" aria-label="Search projects" placeholder="Search projects…" value="${esc(search)}"><select id="project-filter" aria-label="Filter project status">${options(['All','In production',...statuses,'Archived','All (including archived)','Published (including archived)'],filter)}</select>${projectSortControl("project-sort")}</div><div id="project-results">${projectCards()}</div>`;}
+function projectCards(){const p=sortProjectRecords(state.projects.filter(x=>projectMatchesFilter(x,filter)&&`${x.title} ${x.description} ${x.type} ${projectProductionType(x)}`.toLowerCase().includes(search.toLowerCase())),projectSortPreference.get());return p.length?`<div class="card-grid">${p.map(x=>`<article class="project-card"><div class="card-top"><span class="muted small-text">${esc(projectClassificationLabel(x))}</span>${status(x.status)}${projectIsArchived(x)?status('Archived'):''}</div><h2>${esc(x.title)}</h2><p class="card-description">${esc(x.description||'No description added.')}</p><div class="muted small-text">Publish: ${esc(pretty(x.date))}</div>${projectIsArchived(x)?`<p class="muted small-text">Archived: ${esc(projectArchiveDate(x))} · Read-only</p>`:''}${progress(x)}<div class="card-bottom project-card-actions">${projectCardActions(x)}</div></article>`).join('')}</div>`:empty('projects','No matching projects',state.projects.length?'Try changing your search or filter.':'Add your first production to start planning.',btn('+ New project','new-project','ghost small'));}
+function projects(){return head('PRODUCTION','Projects','Manage ideas, shot lists, deadlines and production status.',btn('+ New project','new-project'))+`<div class="toolbar"><input class="search" id="project-search" aria-label="Search projects" placeholder="Search projects…" value="${esc(search)}"><select id="project-filter" aria-label="Filter project status">${options(['All','In production',...statuses,'Archived','All (including archived)','Published (including archived)'],filter)}</select>${projectSortControl("project-sort")}</div><div id="project-results">${projectCards()}</div>`;}
 function tasks(p,k,label,placeholder){return `<section class="panel ${k==='shots'&&ai34Expanded?'ai34-expanded':''}"><div class="panel-head"><h2>${label}</h2><span class="muted small-text">${p[k].filter(t=>t.done).length}/${p[k].length} done</span></div>${k==='shots'&&p.shots.length?ai34ShotTools(p):''}${p[k].length?`<div class="card-bottom" style="margin:0 0 10px"><button type="button" class="btn ghost small" data-action="project-bulk-tasks" data-id="${esc(p.id)}" data-kind="${k}">Bulk select / manage</button></div>`:''}${p[k].length?p[k].map((t,i)=>`<div class="task ${t.done?'done':''}"><input type="checkbox" id="task-${esc(t.id)}" data-task="${esc(t.id)}" data-kind="${k}" data-project="${esc(p.id)}" ${t.done?'checked':''}><label for="task-${esc(t.id)}">${esc(t.text)}${k==='shots'?ai33ShotDetails(t):''}</label>${k==='shots'&&ai34Expanded?ai34MoveButtons(p,t,i):''}<button class="icon-btn" data-action="edit-task" data-id="${esc(p.id)}" data-kind="${k}" data-task="${esc(t.id)}" aria-label="Edit task">✎</button><button class="icon-btn" data-action="delete-task" data-id="${esc(p.id)}" data-kind="${k}" data-task="${esc(t.id)}" aria-label="Delete task">✕</button></div>`).join(''):'<p class="muted small-text">Nothing added yet.</p>'}<form class="task-form" data-project="${esc(p.id)}" data-kind="${k}"><input name="task" required maxlength="500" aria-label="${label} item" placeholder="${placeholder}"><button class="btn primary" type="submit">+ Add</button></form>${k==='checklist'&&!p[k].length?`<div class="detail-meta">${btn('Add starter checklist','starter-checklist','ghost small',p.id)}</div>`:''}</section>`;}
 
 function archivedTasks(p,key,label){
@@ -1414,13 +1414,41 @@ function archivedScheduleHistory(p){
     </section>`;
 }
 
+const productionTypes=[
+    'Photography',
+    'Videography',
+    'Hybrid'
+];
+
+function projectProductionType(p){
+    return productionTypes.includes(p?.productionType)
+        ? p.productionType
+        : '';
+}
+
+function projectClassificationLabel(p){
+    const classification=projectProductionType(p);
+    return classification
+        ? classification+' · '+p.type
+        : p.type;
+}
+
+function projectChecklistLabel(p){
+    const classification=projectProductionType(p);
+    if(classification==='Photography')
+        return 'Photography checklist';
+    if(classification==='Hybrid')
+        return 'Production checklist';
+    return 'Filming checklist';
+}
+
 function archivedProjectDetail(p){
     return `<a class="text-link" href="#projects/archived">
         ← Archived projects
         </a>
         <div class="page-head detail">
             <div>
-                <div class="eyebrow">${esc(p.type.toUpperCase())}</div>
+                <div class="eyebrow">${esc(projectClassificationLabel(p).toUpperCase())}</div>
                 <h1>${esc(p.title)}</h1>
                 <div class="detail-meta">
                     ${status(p.status)}
@@ -1452,7 +1480,7 @@ function archivedProjectDetail(p){
         </div>
         <div class="split">
             ${archivedTasks(p,'shots','Shot list')}
-            ${archivedTasks(p,'checklist','Filming checklist')}
+            ${archivedTasks(p,'checklist',projectChecklistLabel(p))}
         </div>
         <div class="archive-history-stack">
             ${archivedScheduleHistory(p)}
@@ -1460,12 +1488,12 @@ function archivedProjectDetail(p){
         </div>`;
 }
 
-function detail(id){const p=state.projects.find(x=>x.id===id);if(!p)return head('PRODUCTION','Project not found','This project may have been removed.')+`<a class="text-link" href="#projects">Back to projects</a>`;if(projectIsArchived(p))return archivedProjectDetail(p);return `<a class="text-link" href="#projects">← All projects</a><div class="page-head detail"><div><div class="eyebrow">${esc(p.type.toUpperCase())}</div><h1>${esc(p.title)}</h1><div class="detail-meta">${status(p.status)}<span class="muted">Publish: ${esc(pretty(p.date))}</span></div></div><div class="detail-actions"><button class="btn ghost" data-ai33-print="${esc(p.id)}">Print plan</button>
+function detail(id){const p=state.projects.find(x=>x.id===id);if(!p)return head('PRODUCTION','Project not found','This project may have been removed.')+`<a class="text-link" href="#projects">Back to projects</a>`;if(projectIsArchived(p))return archivedProjectDetail(p);return `<a class="text-link" href="#projects">← All projects</a><div class="page-head detail"><div><div class="eyebrow">${esc(projectClassificationLabel(p).toUpperCase())}</div><h1>${esc(p.title)}</h1><div class="detail-meta">${status(p.status)}<span class="muted">Publish: ${esc(pretty(p.date))}</span></div></div><div class="detail-actions"><button class="btn ghost" data-ai33-print="${esc(p.id)}">Print plan</button>
     <button type="button" class="btn ghost"
         id="ai-project-toggle" data-id="${esc(p.id)}"
         aria-expanded="${aiProjectOpen&&aiProjectScope===p.id}">
         Creator's Assistant
-    </button> ${btn('Edit project','edit-project','ghost',p.id)} ${projectArchiveButton(p)} ${btn('Delete','delete-project','danger',p.id)}</div></div><div class="split"><section class="panel"><div class="panel-head"><h2>Project notes</h2></div><p class="detail-note muted">${esc(p.description||'Add notes, creative direction or a video outline.')}</p></section><section class="panel"><div class="panel-head"><h2>Production status</h2></div><select id="detail-status" data-id="${esc(p.id)}" aria-label="Production status">${options(statuses,p.status)}</select>${progress(p)}</section></div><div class="split">${tasks(p,'shots','Shot list','Add a shot…')}${tasks(p,'checklist','Filming checklist','Add a checklist item…')}</div>`;}
+    </button> ${btn('Edit project','edit-project','ghost',p.id)} ${projectArchiveButton(p)} ${btn('Delete','delete-project','danger',p.id)}</div></div><div class="split"><section class="panel"><div class="panel-head"><h2>Project notes</h2></div><p class="detail-note muted">${esc(p.description||'Add notes, creative direction or a production outline.')}</p></section><section class="panel"><div class="panel-head"><h2>Production status</h2></div><select id="detail-status" data-id="${esc(p.id)}" aria-label="Production status">${options(statuses,p.status)}</select>${progress(p)}</section></div><div class="split">${tasks(p,'shots','Shot list','Add a shot…')}${tasks(p,'checklist',projectChecklistLabel(p),'Add a checklist item…')}</div>`;}
 // Equipment investment calculations
 function gearCostCents(value){
   if(value===undefined||value===null)return null;
@@ -1911,7 +1939,7 @@ function studioReadOnly(markup) {
     // Keep read-only instructions consistent with permissions.
     const wording = new Map([
         [
-            'Add your first video to start planning.',
+            'Add your first production to start planning.',
             'No projects have been added to this workspace.'
         ],
         [
@@ -1978,7 +2006,7 @@ function studioProjectResults() {
 function studioProjectList() {
     return head(
         'STUDIO DISPLAY',
-        'Video projects',
+        'Projects',
         'Browse your production workspace in read-only mode.'
     ) + `
         <div class="toolbar">
@@ -2027,7 +2055,7 @@ function studioProjectDetail(id) {
         <div class="page-head detail">
             <div>
                 <div class="eyebrow">
-                    ${esc(p.type)}
+                    ${esc(projectClassificationLabel(p))}
                 </div>
                 <h1>${esc(p.title)}</h1>
                 <div class="detail-meta">
@@ -2066,7 +2094,7 @@ function studioProjectDetail(id) {
         <div class="split">
             ${archivedTasks(p, 'shots', 'Shot list')}
             ${archivedTasks(
-                p, 'checklist', 'Filming checklist'
+                p, 'checklist', projectChecklistLabel(p)
             )}
         </div>
 
@@ -2586,7 +2614,115 @@ const field=(label,name,value='',kind='text',required=false)=>`<div class="form-
 const selectField=(label,name,arr,val)=>`<div class="form-field"><label for="f-${name}">${label}</label><select id="f-${name}" name="${name}">${options(arr,val)}</select></div>`;
 function openModal(title,fields,save,leadingActions=''){$('#modal').classList.remove('ai34-wide','ai34-film','unbound-shot-editor');
 if(title==='Edit shot')$('#modal').classList.add('unbound-shot-editor');if(title==='Review production plan')$('#modal').classList.add('ai34-wide');ai34ModalMessage('',false);$('#modal-title').textContent=title;$('#modal-fields').innerHTML=fields;$('#modal-leading-actions').innerHTML=leadingActions;modalSave=save;$('#modal').showModal();$('#modal-fields').querySelector('input,select,textarea')?.focus();}
-function projectModal(id){const p=state.projects.find(x=>x.id===id);if(projectIsArchived(p)){toast('Restore this project before editing.',true);return;}openModal(p?'Edit project':'New video project',field('Project title','title',p?.title,'text',true)+`<div class="form-row">${selectField('Content type','type',types,p?.type||types[0])}${selectField('Production status','status',statuses,p?.status||statuses[0])}</div>`+field('Target publish date','date',p?.date,'date')+field('Description / creative notes','description',p?.description,'textarea'),async f=>{if(!f.title.trim())return false;const record={...p,...f,title:f.title.trim(),id:p?.id||uid(),shots:p?.shots||[],checklist:p?.checklist||[]};const ok=await update(s=>{if(p)s.projects=s.projects.map(x=>x.id===p.id?record:x);else s.projects.push(record);},p?'Project updated.':'Project created.');if(ok&&!p)go('project/'+record.id);return ok;});}
+// WF-003 — Optional project default camera preset.
+function projectDefaultPresetField(project){
+    const current = project?.defaultCameraPreset;
+    const presets = (state.presets||[])
+        .filter(preset => projectPresetSnapshot(preset));
+
+    const choices = [
+        `<option value="" ${current?'':'selected'}>
+            No default preset
+        </option>`
+    ];
+
+    if(current){
+        choices.push(
+            `<option value="keep" selected>
+                Keep saved default — ${esc(current.settings.preset)}
+            </option>`
+        );
+    }
+
+    for(const preset of presets){
+        choices.push(
+            `<option value="${esc('library:'+preset.id)}">
+                ${esc(preset.name)} — ${esc(preset.camera)}
+            </option>`
+        );
+    }
+
+    return `<div class="form-field">
+        <label for="f-projectPresetChoice">
+            Default camera preset (optional)
+        </label>
+        <select id="f-projectPresetChoice"
+                name="projectPresetChoice">
+            ${choices.join('')}
+        </select>
+        <small class="muted">
+            Applies to future manual shots only.
+            Existing shots stay unchanged.
+            Selecting a library preset captures its current settings.
+        </small>
+        ${current?`<small class="muted">
+            Saved default: ${esc(current.settings.preset)}
+            · ${esc(current.settings.body)}
+        </small>`:''}
+        ${!presets.length?`<small class="muted">
+            No usable presets in the camera library.
+        </small>`:''}
+    </div>`;
+}
+
+function projectDefaultPresetSelection(project,choice,presets){
+    if(choice===''){
+        return {ok:true,snapshot:null};
+    }
+
+    if(choice==='keep'){
+        return project?.defaultCameraPreset
+            ? {ok:true,snapshot:copy(project.defaultCameraPreset)}
+            : {ok:false};
+    }
+
+    if(typeof choice!=='string'||!choice.startsWith('library:')){
+        return {ok:false};
+    }
+
+    const id=choice.slice(8);
+    const preset=(presets||[]).find(p=>p.id===id);
+    const snapshot=projectPresetSnapshot(preset);
+
+    return snapshot
+        ? {ok:true,snapshot}
+        : {ok:false};
+}
+
+function projectModal(id){const p=state.projects.find(x=>x.id===id);if(projectIsArchived(p)){toast('Restore this project before editing.',true);return;}openModal(p?'Edit project':'New project',field('Project title','title',p?.title,'text',true)+
+    selectField(
+        'Production type',
+        'productionType',
+        ['Unclassified',...productionTypes],
+        p ? projectProductionType(p)||'Unclassified'
+          : 'Videography'
+    )+projectDefaultPresetField(p)+`<div class="form-row">${selectField('Content type','type',types,p?.type||types[0])}${selectField('Production status','status',statuses,p?.status||statuses[0])}</div>`+field('Target publish date','date',p?.date,'date')+field('Description / creative notes','description',p?.description,'textarea'),async f=>{if(!f.title.trim())return false;const record={...p,...f,title:f.title.trim(),id:p?.id||uid(),shots:p?.shots||[],checklist:p?.checklist||[]};
+
+    if(f.productionType==='Unclassified'){
+        delete record.productionType;
+    }else if(!productionTypes.includes(f.productionType)){
+        toast('Choose a valid production type.',true);
+        return false;
+    }
+
+    const selection=projectDefaultPresetSelection(
+        p,f.projectPresetChoice,state.presets
+    );
+
+    if(!selection.ok){
+        toast('Choose a valid camera preset or no default.',true);
+        return false;
+    }
+
+    delete record.projectPresetChoice;
+
+    if(selection.snapshot){
+        record.defaultCameraPreset=selection.snapshot;
+    }else{
+        delete record.defaultCameraPreset;
+    }
+
+    const ok=await update(s=>{if(p)s.projects=s.projects.map(x=>x.id===p.id?record:x);else s.projects.push(record);},p?'Project updated.':'Project created.');if(ok&&!p)go('project/'+record.id);return ok;});}
 function equipModal(id){const p=state.equipment.find(x=>x.id===id);
 if(p&&gearIsArchived(p)){
   toast('Restore archived equipment before editing it.',true);
@@ -2651,30 +2787,343 @@ function eventModal(id,date){
 }
 
 function projectBulkTasks(id,kind){
- if(!['shots','checklist'].includes(kind))return;
- const p=state.projects.find(x=>x.id===id);if(!p||!p[kind].length)return;
- const label=kind==='shots'?'shots':'checklist items';
- openModal('Manage '+label,`<p class="muted">Select items to manage. These selection boxes do not change completion status.</p><div class="card-bottom" style="flex-wrap:wrap;gap:8px;margin:10px 0"><button type="button" class="btn ghost small" id="project-bulk-all">Select all</button><button type="button" class="btn ghost small" id="project-bulk-none">Deselect all</button><span class="muted" id="project-bulk-count" role="status"></span></div><div id="project-bulk-list" style="max-height:42vh;overflow:auto">${p[kind].map(t=>`<div class="task"><input type="checkbox" name="bulk-item" value="${esc(t.id)}" id="bulk-${esc(t.id)}"><label for="bulk-${esc(t.id)}">${esc(t.text)}${t.done?' <span class="muted small-text">(Complete)</span>':''}</label></div>`).join('')}</div><div class="form-field" style="margin-top:15px"><label for="project-bulk-action">Action for selected items</label><select id="project-bulk-action" name="bulkAction" required><option value="">Choose an action...</option><option value="complete">Mark complete</option><option value="incomplete">Mark incomplete</option><option value="delete">Delete selected</option></select></div>`,async f=>{
- const ids=new Set(boxes().filter(x=>x.checked).map(x=>x.value));
- if(!ids.size){toast('Select at least one item.',true);return false;}
- if(!['complete','incomplete','delete'].includes(f.bulkAction)){toast('Choose an action.',true);return false;}
- const current=state.projects.find(x=>x.id===id);
- if(!current){toast('Project no longer exists.',true);return false;}
- const count=current[kind].filter(t=>ids.has(t.id)).length;
- if(!count){toast('No selected items remain.',true);return false;}
- if(f.bulkAction==='delete'&&!confirm('Permanently delete '+count+' selected '+label+'? Unselected items will be kept.'))return false;
- return update(s=>{const target=s.projects.find(x=>x.id===id);if(f.bulkAction==='delete')target[kind]=target[kind].filter(t=>!ids.has(t.id));else target[kind].forEach(t=>{if(ids.has(t.id))t.done=f.bulkAction==='complete';});},count+' '+label+' '+(f.bulkAction==='delete'?'removed.':'updated.'));
- });
- const list=$('#project-bulk-list');
- const boxes=()=>Array.from(list.querySelectorAll('input[name="bulk-item"]'));
- const refresh=()=>{$('#project-bulk-count').textContent=boxes().filter(x=>x.checked).length+' of '+boxes().length+' selected';};
- const select=checked=>{boxes().forEach(x=>x.checked=checked);refresh();};
- $('#project-bulk-all').onclick=()=>select(true);
- $('#project-bulk-none').onclick=()=>select(false);
- list.addEventListener('change',refresh);refresh();
+    if(!['shots','checklist'].includes(kind))return;
+
+    const p=state.projects.find(x=>x.id===id);
+
+    if(!p||projectIsArchived(p)||!p[kind].length)return;
+
+    const label=kind==='shots'?'shots':'checklist items';
+
+    let preview=null;
+
+    const presets=(state.presets||[]).filter(
+        item=>projectPresetSnapshot(item)
+    );
+
+    openModal('Manage '+label,`
+        <p class="muted">
+            Select items to manage. These selection boxes
+            do not change completion status.
+        </p>
+
+        <div class="card-bottom"
+             style="flex-wrap:wrap;gap:8px;margin:10px 0">
+            <button type="button" class="btn ghost small"
+                    id="project-bulk-all">Select all</button>
+            <button type="button" class="btn ghost small"
+                    id="project-bulk-none">Deselect all</button>
+            <span class="muted" id="project-bulk-count"
+                  role="status"></span>
+        </div>
+
+        <div id="project-bulk-list"
+             style="max-height:42vh;overflow:auto">
+            ${p[kind].map(t=>`
+                <div class="task">
+                    <input type="checkbox" name="bulk-item"
+                           value="${esc(t.id)}"
+                           id="bulk-${esc(t.id)}">
+                    <label for="bulk-${esc(t.id)}">
+                        ${esc(t.text)}
+                        ${t.done
+                            ?' <span class="muted small-text">(Complete)</span>'
+                            :''}
+                    </label>
+                </div>
+            `).join('')}
+        </div>
+
+        <div class="form-field" style="margin-top:15px">
+            <label for="project-bulk-action">
+                Action for selected items
+            </label>
+            <select id="project-bulk-action"
+                    name="bulkAction" required>
+                <option value="">Choose an action...</option>
+                <option value="complete">Mark complete</option>
+                <option value="incomplete">Mark incomplete</option>
+                <option value="delete">Delete selected</option>
+                ${kind==='shots'
+                    ?'<option value="preset">Apply camera preset</option>'
+                    :''}
+            </select>
+        </div>
+
+        ${kind==='shots'?`
+            <div id="project-bulk-preset-tools" hidden>
+                <div class="form-field">
+                    <label for="project-bulk-preset">
+                        Camera preset
+                    </label>
+                    <select id="project-bulk-preset"
+                            name="bulkPreset">
+                        <option value="">Choose preset...</option>
+                        ${presets.map(item=>`
+                            <option value="${esc(item.id)}">
+                                ${esc(item.name)} —
+                                ${esc(item.camera)}
+                            </option>
+                        `).join('')}
+                    </select>
+                </div>
+
+                ${!presets.length
+                    ?'<p class="muted">No usable camera presets. Add one in the preset library first.</p>'
+                    :''}
+
+                <div class="form-field">
+                    <label for="project-bulk-mode">
+                        Application method
+                    </label>
+                    <select id="project-bulk-mode"
+                            name="bulkMode">
+                        <option value="fill">
+                            Fill missing settings only
+                        </option>
+                        <option value="replace">
+                            Replace matching technical settings
+                        </option>
+                    </select>
+                </div>
+
+                <p class="muted small-text">
+                    Empty preset settings never erase existing
+                    values. Existing creative shot information
+                    remains protected.
+                </p>
+
+                <button type="button" class="btn ghost"
+                        id="project-bulk-preview">
+                    Preview changes
+                </button>
+
+                <div id="project-bulk-preview-result"
+                     aria-live="polite"></div>
+            </div>
+        `:''}
+    `,async f=>{
+        const ids=selectedIds();
+
+        if(!ids.length){
+            toast('Select at least one item.',true);
+            return false;
+        }
+
+        const current=state.projects.find(x=>x.id===id);
+
+        if(!current||projectIsArchived(current)){
+            toast('Choose an active project.',true);
+            return false;
+        }
+
+        if(f.bulkAction==='preset'&&kind==='shots'){
+            const preset=(state.presets||[]).find(
+                item=>item.id===f.bulkPreset
+            );
+
+            const fresh=bulkCameraPresetPlan(
+                current,ids,preset,f.bulkMode
+            );
+
+            if(!preview||!fresh.ok||
+                JSON.stringify(preview)!==JSON.stringify(fresh)){
+                invalidatePreview();
+                toast(
+                    'Preview the current changes before saving.',
+                    true
+                );
+                return false;
+            }
+
+            if(!fresh.changeCount){
+                toast('Nothing needs to be updated.',true);
+                return false;
+            }
+
+            const method=fresh.mode==='fill'
+                ?'Fill missing settings'
+                :'Replace matching technical settings';
+
+            if(!confirm(
+                method+' for '+fresh.affectedCount+
+                ' selected shots? '+fresh.changeCount+
+                ' setting changes will be saved.'
+            )){
+                return false;
+            }
+
+            const candidate=copy(current);
+
+            if(!bulkCameraPresetApply(candidate,fresh)){
+                invalidatePreview();
+                toast('Preview is no longer valid.',true);
+                return false;
+            }
+
+            return update(s=>{
+                const target=s.projects.find(x=>x.id===id);
+                target.shots=candidate.shots;
+            },fresh.affectedCount+' shots updated.');
+        }
+
+        if(!['complete','incomplete','delete']
+            .includes(f.bulkAction)){
+            toast('Choose an action.',true);
+            return false;
+        }
+
+        const selected=new Set(ids);
+
+        const count=current[kind].filter(
+            t=>selected.has(t.id)
+        ).length;
+
+        if(!count){
+            toast('No selected items remain.',true);
+            return false;
+        }
+
+        if(f.bulkAction==='delete'&&!confirm(
+            'Permanently delete '+count+' selected '+label+
+            '? Unselected items will be kept.'
+        ))return false;
+
+        return update(s=>{
+            const target=s.projects.find(x=>x.id===id);
+
+            if(f.bulkAction==='delete'){
+                target[kind]=target[kind].filter(
+                    t=>!selected.has(t.id)
+                );
+            }else{
+                target[kind].forEach(t=>{
+                    if(selected.has(t.id))
+                        t.done=f.bulkAction==='complete';
+                });
+            }
+        },count+' '+label+' '+(
+            f.bulkAction==='delete'?'removed.':'updated.'
+        ));
+    });
+
+    const list=$('#project-bulk-list');
+
+    const boxes=()=>Array.from(
+        list.querySelectorAll('input[name="bulk-item"]')
+    );
+
+    const selectedIds=()=>boxes()
+        .filter(x=>x.checked)
+        .map(x=>x.value);
+
+    const invalidatePreview=()=>{
+        preview=null;
+
+        const result=$('#project-bulk-preview-result');
+
+        if(result)result.innerHTML='';
+    };
+
+    const refresh=()=>{
+        $('#project-bulk-count').textContent=
+            selectedIds().length+' of '+boxes().length+
+            ' selected';
+
+        invalidatePreview();
+    };
+
+    const select=checked=>{
+        boxes().forEach(x=>x.checked=checked);
+        refresh();
+    };
+
+    $('#project-bulk-all').onclick=()=>select(true);
+    $('#project-bulk-none').onclick=()=>select(false);
+
+    list.addEventListener('change',refresh);
+
+    if(kind==='shots'){
+        const action=$('#project-bulk-action');
+        const tools=$('#project-bulk-preset-tools');
+        const presetSelect=$('#project-bulk-preset');
+        const modeSelect=$('#project-bulk-mode');
+
+        action.addEventListener('change',()=>{
+            tools.hidden=action.value!=='preset';
+            invalidatePreview();
+        });
+
+        presetSelect.addEventListener(
+            'change',invalidatePreview
+        );
+
+        modeSelect.addEventListener(
+            'change',invalidatePreview
+        );
+
+        $('#project-bulk-preview').onclick=()=>{
+            if(saving)return;
+
+            const current=state.projects.find(
+                item=>item.id===id
+            );
+
+            const preset=(state.presets||[]).find(
+                item=>item.id===presetSelect.value
+            );
+
+            const plan=bulkCameraPresetPlan(
+                current,
+                selectedIds(),
+                preset,
+                modeSelect.value
+            );
+
+            preview=plan.ok?plan:null;
+
+            $('#project-bulk-preview-result').innerHTML=
+                bulkCameraPresetPreview(plan);
+        };
+    }
+
+    refresh();
 }
 function taskEdit(id,kind,tid){const p=state.projects.find(x=>x.id===id),t=p?.[kind]?.find(x=>x.id===tid);if(!t)return;if(kind==='shots'){ai33EditShot(p,t);return;}openModal('Edit task',field('Task','text',t.text,'text',true),f=>f.text.trim()?update(s=>{s.projects.find(x=>x.id===id)[kind].find(x=>x.id===tid).text=f.text.trim();},'Task updated.'):false);}
 const starter=['Charge camera batteries','Format / prepare memory cards','Check audio and lighting','Confirm exposure and white balance','Capture required B-roll','Back up footage'];
+
+const photographyStarter=[
+    'Charge camera batteries',
+    'Prepare memory cards',
+    'Prepare subject and composition',
+    'Check lighting and exposure',
+    'Verify focus and white balance',
+    'Capture required photographs',
+    'Back up photographs'
+];
+
+const hybridStarter=[
+    'Charge batteries and prepare storage',
+    'Prepare subject, composition and lighting',
+    'Verify photography camera settings',
+    'Verify video camera and audio settings',
+    'Capture required photographs',
+    'Capture required video and B-roll',
+    'Back up photographs and footage'
+];
+
+function projectStarterChecklist(p){
+    const classification=projectProductionType(p);
+
+    if(classification==='Photography')
+        return [...photographyStarter];
+
+    if(classification==='Hybrid')
+        return [...hybridStarter];
+
+    return [...starter];
+}
+
 function addSamples(){const task=text=>({id:uid(),text,done:false});return update(s=>{s.projects.push({id:uid(),title:'Sample: Product showcase short',type:'YouTube Short',status:'Editing',date:'',description:'Example project: urban product B-roll and close-ups.',shots:['Wide hero shot','Detail of sole','Slow product reveal'].map(task),checklist:starter.map(task)},{id:uid(),title:'Sample: Studio setup tour',type:'YouTube video',status:'Planning',date:'',description:'Example project: show the workspace and creator workflow.',shots:['Hardware overview','Dashboard screen capture'].map(task),checklist:starter.map(task)});s.equipment.push(...[['Example mirrorless camera','Camera'],['Example zoom lens','Lens'],['Example external drive','Storage']].map(([name,category])=>({id:uid(),name:'Sample: '+name,category,condition:'Ready',notes:'Example inventory entry; edit or delete as needed.'})));},'Sample data added.');}
 function download(){const b=new Blob([JSON.stringify({format:'twitchdprints-creator-hub',version:3,exportedAt:new Date().toISOString(),state},null,2)],{type:'application/json'}),url=URL.createObjectURL(b),a=document.createElement('a');a.href=url;a.download=`twitchdprints-backup-${today()}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);toast('Backup downloaded.');}
 $('#modal-form').addEventListener('submit',async e=>{
@@ -2720,7 +3169,52 @@ window.addEventListener('beforeunload',e=>{
     e.preventDefault();
     e.returnValue='';
 });
-document.addEventListener('submit',async e=>{if(!e.target.matches('.task-form'))return;e.preventDefault();const form=e.target,text=new FormData(form).get('task').trim();if(!text)return;await update(s=>s.projects.find(x=>x.id===form.dataset.project)[form.dataset.kind].push({id:uid(),text,done:false}),'Task added.');});
+// WF-003 — Independent settings for newly created manual shots.
+function projectManualTask(project,kind,text,id){
+    const task={id,text,done:false};
+
+    if(kind==='shots'&&project.defaultCameraPreset){
+        task.camera=copy(
+            project.defaultCameraPreset.settings
+        );
+    }
+
+    return task;
+}
+
+document.addEventListener('submit',async e=>{
+    if(!e.target.matches('.task-form'))return;
+
+    e.preventDefault();
+
+    const form=e.target;
+    const text=new FormData(form).get('task').trim();
+    const kind=form.dataset.kind;
+    const projectId=form.dataset.project;
+
+    if(!text||text.length>500)return;
+
+    if(!['shots','checklist'].includes(kind))return;
+
+    const project=state.projects.find(
+        x=>x.id===projectId
+    );
+
+    if(!project||projectIsArchived(project)){
+        toast('Choose an active project.',true);
+        return;
+    }
+
+    await update(s=>{
+        const target=s.projects.find(
+            x=>x.id===projectId
+        );
+
+        target[kind].push(
+            projectManualTask(target,kind,text,uid())
+        );
+    },'Task added.');
+});
 document.addEventListener('click',async e=>{const b=e.target.closest('[data-action]');if(!b)return;const {action,id,kind,task}=b.dataset;if(action==='close-modal'){reviewSaveClose();return;}if(action==='refresh'){await load(true);return;}if(!loaded||saving)return;switch(action){case 'new-project':projectModal();break;case 'edit-project':projectModal(id);break;case 'open-project':go('project/'+id);break;case 'archive-project':await projectArchive(id,'archive');break;case 'restore-project':await projectArchive(id,'restore');break;case 'delete-project':{
     const project=state.projects.find(x=>x.id===id);
     if(!project)break;
@@ -2745,7 +3239,26 @@ if(confirm('Delete this calendar event?')){
     const ok=await update(s=>s.events=s.events.filter(x=>x.id!==id),'Event deleted.');
     if(ok&&inside&&dialog.open&&b.isConnected)dialog.close();
 }
-break;case 'prev-month':month=new Date(month.getFullYear(),month.getMonth()-1,1);render();break;case 'next-month':month=new Date(month.getFullYear(),month.getMonth()+1,1);render();break;case 'today-month':month=new Date();render();break;case 'project-bulk-tasks':projectBulkTasks(id,kind);break;case 'edit-task':taskEdit(id,kind,task);break;case 'delete-task':await update(s=>{const p=s.projects.find(x=>x.id===id);p[kind]=p[kind].filter(t=>t.id!==task);},'Task removed.');break;case 'starter-checklist':await update(s=>s.projects.find(x=>x.id===id).checklist.push(...starter.map(text=>({id:uid(),text,done:false}))),'Starter checklist added.');break;case 'export':download();break;case 'import':$('#import-file').click();break;case 'sample':if(confirm('Add sample projects and equipment?'))await addSamples();break;}});
+break;case 'prev-month':month=new Date(month.getFullYear(),month.getMonth()-1,1);render();break;case 'next-month':month=new Date(month.getFullYear(),month.getMonth()+1,1);render();break;case 'today-month':month=new Date();render();break;case 'project-bulk-tasks':projectBulkTasks(id,kind);break;case 'edit-task':taskEdit(id,kind,task);break;case 'delete-task':await update(s=>{const p=s.projects.find(x=>x.id===id);p[kind]=p[kind].filter(t=>t.id!==task);},'Task removed.');break;case 'starter-checklist':{
+        const p=state.projects.find(x=>x.id===id);
+
+        if(!p||projectIsArchived(p)||p.checklist.length)
+            break;
+
+        await update(s=>{
+            const target=s.projects.find(x=>x.id===id);
+
+            if(!target||projectIsArchived(target)||
+                target.checklist.length)return;
+
+            target.checklist.push(
+                ...projectStarterChecklist(target).map(
+                    text=>({id:uid(),text,done:false})
+                )
+            );
+        },'Starter checklist added.');
+        break;
+    }case 'export':download();break;case 'import':$('#import-file').click();break;case 'sample':if(confirm('Add sample projects and equipment?'))await addSamples();break;}});
 document.addEventListener('change',async e=>{const t=e.target;if(t.id==='project-sort'){
         projectSortPreference.set(t.value);
         $('#project-results').innerHTML=projectCards();

@@ -1933,3 +1933,197 @@ a.cal-project-link:focus-visible{
         white-space: normal;
     }
 }
+
+/* WF-004 — Accessible bulk camera preset preview */
+
+.bulk-preset-preview-list {
+    margin: 12px 0;
+    min-width: 0;
+}
+
+.bulk-preset-preview-list details {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 0 12px;
+    margin-bottom: 10px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.bulk-preset-preview-list summary {
+    cursor: pointer;
+    min-height: 44px;
+    box-sizing: border-box;
+    padding: 12px 0;
+    line-height: 1.5;
+    font-weight: 600;
+}
+
+.bulk-preset-preview-list summary:focus-visible {
+    outline: 3px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: 4px;
+}
+
+.bulk-preset-fields {
+    display: grid;
+    grid-template-columns: minmax(0,1fr);
+    gap: 0;
+    margin: 0 0 12px;
+}
+
+.bulk-preset-fields > div {
+    min-width: 0;
+    padding: 10px 0;
+    border-top: 1px solid var(--line);
+}
+
+.bulk-preset-fields dt {
+    font-size: 14px;
+    font-weight: 650;
+    line-height: 1.5;
+    margin: 0 0 6px;
+    color: var(--text);
+}
+
+.bulk-preset-fields dd.bulk-preset-comparison {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) auto minmax(0,1fr);
+    align-items: start;
+    gap: 10px;
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--text);
+    overflow-wrap: anywhere;
+}
+
+.bulk-preset-value {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+}
+
+.bulk-preset-value-label {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text);
+}
+
+.bulk-preset-value strong {
+    font-weight: 700;
+    color: var(--text);
+}
+
+.bulk-preset-arrow {
+    align-self: center;
+    color: var(--text);
+}
+
+#project-bulk-preview {
+    min-height: 44px;
+    margin-bottom: 10px;
+}
+
+#project-bulk-preview-result {
+    min-width: 0;
+}
+
+@media (max-width: 600px) {
+    .bulk-preset-preview-list details {
+        padding-inline: 10px;
+    }
+
+    .bulk-preset-fields dd.bulk-preset-comparison {
+        gap: 8px;
+    }
+
+    #project-bulk-preview {
+        width: 100%;
+    }
+}
+
+
+/* WF-005 — Accessible camera settings groups */
+.wf005-camera-groups {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+    min-width: 0;
+    width: 100%;
+    grid-column: 1 / -1;
+}
+
+.wf005-camera-group {
+    min-width: 0;
+    margin: 0;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    box-sizing: border-box;
+}
+
+.wf005-camera-group legend {
+    padding: 0 6px;
+    max-width: 100%;
+    color: var(--text);
+    font-size: 15px;
+    font-weight: 650;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+
+.wf005-camera-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    min-width: 0;
+}
+
+.wf005-camera-grid .form-field {
+    min-width: 0;
+    margin: 0;
+}
+
+.wf005-camera-grid label {
+    display: block;
+    color: var(--text);
+    font-size: 14px;
+    line-height: 1.5;
+    margin-bottom: 5px;
+    overflow-wrap: anywhere;
+}
+
+.wf005-camera-grid input {
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    box-sizing: border-box;
+    font-size: 16px;
+    line-height: 1.5;
+    color: var(--text);
+}
+
+.wf005-camera-grid input:focus-visible {
+    outline: 3px solid var(--accent);
+    outline-offset: 2px;
+}
+
+#modal .wf005-camera-group .form-field {
+    grid-column: auto;
+}
+
+@media (max-width: 600px) {
+    .wf005-camera-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .wf005-camera-group {
+        padding: 10px;
+    }
+
+    .wf005-camera-groups {
+        gap: 14px;
+    }
+}

@@ -110,6 +110,7 @@ function fixture({
         field: () => '',
         selectField: () => '',
         types: ['YouTube video'],
+        productionTypes: ['Photography', 'Videography', 'Hybrid'],
         ai33Date: date => /^\d{4}-\d{2}-\d{2}$/.test(date),
         ai35ApprovalRows: () => [],
         ai36PlanDraft: () => ({
@@ -211,12 +212,119 @@ const form = {
     project: 'new',
     title: 'Unbound Development Video',
     type: 'YouTube video',
+    productionType: 'Videography',
     date: '',
     description: 'Reviewed production',
     kind: 'shots'
 };
 
 async function main() {
+    // WF-002: Both import paths preserve creator classification.
+    for (const plan of [false, true]) {
+        for (const productionType of [
+            'Photography', 'Videography', 'Hybrid'
+        ]) {
+            const f = fixture({plan});
+
+            const data = {
+                ...form,
+                productionType,
+                destination: 'new',
+                shots: 'Reviewed hero shot',
+                checklist: '',
+                events: ''
+            };
+
+            assert.equal(
+                await f.save(data), true,
+                f.notices.join(' | ')
+            );
+
+            assert.equal(f.writes(), 1);
+
+            assert.equal(
+                f.context.state.projects[0].productionType,
+                productionType
+            );
+
+            assert.equal(
+                f.context.state.projects[0].type,
+                form.type
+            );
+        }
+    }
+
+    console.log('PASS WF-002 all classifications saved by both import paths');
+
+    // Invalid classifications must not create projects.
+    for (const plan of [false, true]) {
+        for (const productionType of [
+            undefined, '', null, 'Invalid', true
+        ]) {
+            const f = fixture({plan});
+
+            assert.equal(await f.save({
+                ...form,
+                productionType,
+                destination: 'new',
+                shots: 'Reviewed hero shot',
+                checklist: '',
+                events: ''
+            }), false);
+
+            assert.equal(f.writes(), 0);
+            assert.equal(f.context.state.projects.length, 0);
+        }
+    }
+
+    console.log('PASS WF-002 invalid import classifications rejected');
+
+    // Importing into existing projects cannot reclassify them.
+    for (const plan of [false, true]) {
+        for (const existingType of [
+            undefined, 'Photography', 'Hybrid'
+        ]) {
+            const existing = {
+                ...stitch,
+                shots: [],
+                checklist: []
+            };
+
+            if (existingType !== undefined) {
+                existing.productionType = existingType;
+            }
+
+            const f = fixture({
+                projects: [existing],
+                plan
+            });
+
+            assert.equal(await f.save({
+                ...form,
+                project: existing.id,
+                destination: existing.id,
+                productionType: 'Videography',
+                shots: 'Reviewed hero shot',
+                checklist: '',
+                events: ''
+            }), true, f.notices.join(' | '));
+
+            const saved = f.context.state.projects[0];
+
+            assert.equal(saved.productionType, existingType);
+
+            assert.equal(
+                Object.hasOwn(saved, 'productionType'),
+                existingType !== undefined
+            );
+
+            assert.ok(saved.shots.length > 0);
+            assert.equal(f.context.state.projects.length, 1);
+        }
+    }
+
+    console.log('PASS WF-002 existing and legacy classifications preserved');
+
     // Original failure scenario.
     let f = fixture({projects: [stitch]});
 

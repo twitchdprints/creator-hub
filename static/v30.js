@@ -625,7 +625,7 @@ function aiApproval(source=aiLast){
  let lastBuiltSource=null;
 
  // General task review can create its own project.
- openModal('Review and approve project tasks',`<p class="muted">Shot lists and checklists are extracted separately. Camera fields are populated from structured AI output when available; review before saving. Select and edit only the items you want. Nothing is added until Save and confirmation.</p><div class="form-field"><label for="ai-ap-project">Project</label><select id="ai-ap-project" name="project">${aiProjectApprovalOptions(linked)}</select></div>${linked?'':`<fieldset id="ai-ap-new-project" hidden disabled><legend>New project details</legend>${field('Project title','title','')}${selectField('Content type','type',types,types[0])}${field('Target publish date (optional)','date','','date')}${field('Description / creative notes','description','','textarea')}</fieldset>`}${aiAssociationControls(associationCandidate)}<div class="form-field"><label for="ai-ap-kind">Task type</label><select id="ai-ap-kind" name="kind"><option value="shots">Shot list</option><option value="checklist">Filming checklist</option></select></div><details ${source?'':'open'}><summary>Edit or paste source text</summary><textarea id="ai-ap-source" rows="6" aria-label="Source text">${esc(source)}</textarea><label><input type="checkbox" id="ai-ap-manual"> Treat unclassified lines as manual task candidates</label><button type="button" class="btn ghost small" id="ai-ap-rebuild">Rebuild selection</button></details><div class="card-bottom" style="flex-wrap:wrap"><button type="button" class="btn ghost small" id="ai-ap-all">Select all</button><button type="button" class="btn ghost small" id="ai-ap-none">Deselect all</button><span class="muted" id="ai-ap-count" role="status"></span></div><div id="ai-ap-items" style="max-height:42vh;overflow:auto"></div>`,async f=>{
+ openModal('Review and approve project tasks',`<p class="muted">Shot lists and checklists are extracted separately. Camera fields are populated from structured AI output when available; review before saving. Select and edit only the items you want. Nothing is added until Save and confirmation.</p><div class="form-field"><label for="ai-ap-project">Project</label><select id="ai-ap-project" name="project">${aiProjectApprovalOptions(linked)}</select></div>${linked?'':`<fieldset id="ai-ap-new-project" hidden disabled><legend>New project details</legend>${field('Project title','title','')}${selectField('Production type','productionType',productionTypes,'Videography')}${selectField('Content type','type',types,types[0])}${field('Target publish date (optional)','date','','date')}${field('Description / creative notes','description','','textarea')}</fieldset>`}${aiAssociationControls(associationCandidate)}<div class="form-field"><label for="ai-ap-kind">Task type</label><select id="ai-ap-kind" name="kind"><option value="shots">Shot list</option><option value="checklist">Production checklist</option></select></div><details ${source?'':'open'}><summary>Edit or paste source text</summary><textarea id="ai-ap-source" rows="6" aria-label="Source text">${esc(source)}</textarea><label><input type="checkbox" id="ai-ap-manual"> Treat unclassified lines as manual task candidates</label><button type="button" class="btn ghost small" id="ai-ap-rebuild">Rebuild selection</button></details><div class="card-bottom" style="flex-wrap:wrap"><button type="button" class="btn ghost small" id="ai-ap-all">Select all</button><button type="button" class="btn ghost small" id="ai-ap-none">Deselect all</button><span class="muted" id="ai-ap-count" role="status"></span></div><div id="ai-ap-items" style="max-height:42vh;overflow:auto"></div>`,async f=>{
  if(ai32Incomplete($('#ai-ap-source').value)){toast(ai32ImportWarning(),true);return false;}
  if(!f.project){toast('Select a project destination before saving.',true);return false;}
  if(!['shots','checklist'].includes(f.kind)){toast('Choose a valid task type.',true);return false;}
@@ -640,8 +640,8 @@ function aiApproval(source=aiLast){
  const target=creating?null:state.projects.find(p=>p.id===f.project&&p.archived!==true);
  if(!creating&&!target){toast('Choose an active project.',true);return false;}
  const title=creating?(f.title||'').trim():target.title;
- if(creating&&(!title||!types.includes(f.type)||(f.date&&!ai33Date(f.date)))){
-     toast('Enter a valid project title, format and optional date.',true);
+ if(creating&&(!title||!productionTypes.includes(f.productionType)||!types.includes(f.type)||(f.date&&!ai33Date(f.date)))){
+     toast('Enter a valid project title, production type, format and optional date.',true);
      return false;
  }
  const existing=new Set(creating?[]:target[f.kind].map(t=>t.text.trim().toLowerCase()));
@@ -674,6 +674,7 @@ function aiApproval(source=aiLast){
              id:projectId,
              title,
              type:f.type,
+             productionType:f.productionType,
              status:'Planning',
              date:f.date||'',
              description:f.description||'',
@@ -780,11 +781,49 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
 // V3.1 phase 3: review-first production tools.
 const ai33Levels={flexible:'Use saved preferences',recovery:'Recovery / rest',light:'Light',moderate:'Moderate',productive:'Productive'};
 let ai33Level='flexible';
-const ai33Fields=[["focal","Focal length"],["fps","Frame rate"],["shutter","Shutter"],["aperture","Aperture"],["lighting","Lighting"],["movement","Movement"],["duration","Clip duration"],["body","Camera body"],["lens","Lens"],["resolution","Resolution"],["iso","ISO"],["wb","White balance"],["profile","Color profile"],["focus","Focus mode"],["stabilization","Stabilization"],["orientation","Recording orientation"],["preset","Camera preset"],["exposure","Exposure compensation"],["nd","ND filter"]];
+const ai33Fields=[["focal","Focal length"],["fps","Frame rate"],["shutter","Shutter"],["aperture","Aperture"],["lighting","Lighting"],["movement","Movement"],["duration","Clip duration"],["body","Camera body"],["lens","Lens"],["resolution","Resolution"],["iso","ISO"],["wb","White balance"],["profile","Color profile"],["focus","Focus mode"],["stabilization","Stabilization"],["orientation","Recording orientation"],["preset","Camera preset"],["exposure","Exposure compensation"],["nd","ND / VND filter"],["mist","Mist filter"],["lut","LUT"],["audio","Audio"],["cpl","CPL filter"]];
+
+// WF-005 — Presentation order is independent of import order.
+const ai33FieldGroups = [
+    ['Camera & capture', [
+        'body','lens','focal','resolution','fps',
+        'shutter','aperture','iso','exposure'
+    ]],
+    ['Color & filters', [
+        'wb','profile','nd','mist','cpl','lut'
+    ]],
+    ['Focus & recording', [
+        'focus','stabilization','orientation','audio','preset'
+    ]],
+    ['Creative direction', [
+        'lighting','movement','duration'
+    ]]
+];
+
+function ai33GroupedFields(camera = {}, prefix = ''){
+    const labels = Object.fromEntries(ai33Fields);
+
+    return '<div class="wf005-camera-groups">' +
+        ai33FieldGroups.map(([title,keys]) =>
+            '<fieldset class="wf005-camera-group">' +
+            '<legend>' + esc(title) + '</legend>' +
+            '<div class="wf005-camera-grid">' +
+            keys.map(key =>
+                field(
+                    labels[key],
+                    prefix + key,
+                    camera?.[key] || ''
+                )
+            ).join('') +
+            '</div></fieldset>'
+        ).join('') +
+        '</div>';
+}
+
 function ai33Workload(){return `<div class="form-field"><label for="ai33-workload">Workload for this request</label><select id="ai33-workload">${Object.entries(ai33Levels).map(([k,v])=>`<option value="${k}" ${k===ai33Level?'selected':''}>${esc(v)}</option>`).join('')}</select><p class="muted small-text">A flexible planning preference, not a health recommendation. Rest whenever needed.</p></div>`;}
 function ai33Lines(s){return String(s||'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean);}
 function ai33Block(s,name){let on=false,out=[];for(const l of ai33Lines(s)){if(l.toUpperCase()===`[[${name}]]`){on=true;continue;}if(/^\[\[[A-Z]+\]\]$/i.test(l)){on=false;continue;}if(on)out.push(l.replace(/^\d+[.)]\s+/,''));}return out;}
-function ai33Shot(line){let parts=line.split('|').map(x=>x.trim());if(parts.length===1){if(!parts[0]||parts[0].length>500)throw Error('Each shot description must be 1–500 characters.');return {text:parts[0]};}if(parts.length<8||parts.length>ai33Fields.length+1||!parts[0]||parts[0].length>500||parts.slice(1).some(x=>x.length>250))throw Error('Invalid structured shot. Use the legacy 8 columns or up to 20 columns in the displayed order; leave unknown fields blank.');return {text:parts[0],camera:Object.fromEntries(ai33Fields.map(([k],i)=>[k,parts[i+1]||'']))};}
+function ai33Shot(line){let parts=line.split('|').map(x=>x.trim());if(parts.length===1){if(!parts[0]||parts[0].length>500)throw Error('Each shot description must be 1–500 characters.');return {text:parts[0]};}if(parts.length<8||parts.length>ai33Fields.length+1||!parts[0]||parts[0].length>500||parts.slice(1).some(x=>x.length>250))throw Error('Invalid structured shot. Use the legacy 8 columns or up to 24 columns in the displayed order; leave unknown fields blank.');return {text:parts[0],camera:Object.fromEntries(ai33Fields.map(([k],i)=>[k,parts[i+1]||'']))};}
 function ai33Date(s){return /^\d{4}-\d{2}-\d{2}$/.test(s)&&!isNaN(Date.parse(s+'T00:00:00Z'))&&new Date(s+'T00:00:00Z').toISOString().slice(0,10)===s;}
 function ai33Event(line,i){return ai34Event(line,i);}
 
@@ -1559,10 +1598,10 @@ function ai33Draft(source=aiLast){if(aiBusy)return;if(ai32Incomplete(source)){to
         toast('The linked project no longer exists.',true);
         return;
     }
-    const draft=ai36PlanDraft(source);const {shots,checks,events,title,description:desc}=draft;openModal('Review production plan',`<p class="muted">Create a new project, add tasks to an existing one, or add calendar events only. Review every line before saving. Nothing is sent to OpenAI.</p><div class="form-field"><label>Destination</label><select name="destination">${aiProjectApprovalOptions(linked,true)}</select></div>${aiAssociationControls(associationCandidate)}${ai36DiagnosticMarkup(draft)}${field('New project title','title',title)}${selectField('New project format','type',types,types[0])}${field('New project target publish date (optional)','date','','date')}${field('New project notes','description',desc,'textarea')}<p class="muted small-text">For an existing project, title, format, publish date and notes above are ignored. Plain descriptions and legacy 8-column shots are accepted. Expanded shots use the order below; leave unknown values blank. All values are recommendations, not measured exposure.</p>${field('Shots: '+ai35Order,'shots',shots.join('\n'),'textarea').replace('maxlength="10000"','maxlength="120000"')}${field('Checklist (one item per line)','checklist',checks.join('\n'),'textarea')}<p class="muted small-text">Calendar rows: YYYY-MM-DD | Filming, Editing, Publishing, Planning, Rest / Recovery or Other | title | notes. Common AI categories are normalized; check the dates, titles and categories before saving. No dates are guessed.</p>${field('Calendar events (optional)','events',events.join('\n'),'textarea')}<button type="button" class="btn ghost small" id="ai34-normalize">Normalize calendar rows</button>`,async f=>{try{const dest=f.destination;
+    const draft=ai36PlanDraft(source);const {shots,checks,events,title,description:desc}=draft;openModal('Review production plan',`<p class="muted">Create a new project, add tasks to an existing one, or add calendar events only. Review every line before saving. Nothing is sent to OpenAI.</p><div class="form-field"><label>Destination</label><select name="destination">${aiProjectApprovalOptions(linked,true)}</select></div>${aiAssociationControls(associationCandidate)}${ai36DiagnosticMarkup(draft)}${field('New project title','title',title)}${selectField('New project production type','productionType',productionTypes,'Videography')}${selectField('New project format','type',types,types[0])}${field('New project target publish date (optional)','date','','date')}${field('New project notes','description',desc,'textarea')}<p class="muted small-text">For an existing project, title, production type, format, publish date and notes above are ignored. Plain descriptions and legacy 8-column shots are accepted. Expanded shots use the order below; leave unknown values blank. All values are recommendations, not measured exposure.</p>${field('Shots: '+ai35Order,'shots',shots.join('\n'),'textarea').replace('maxlength="10000"','maxlength="120000"')}${field('Checklist (one item per line)','checklist',checks.join('\n'),'textarea')}<p class="muted small-text">Calendar rows: YYYY-MM-DD | Filming, Editing, Publishing, Planning, Rest / Recovery or Other | title | notes. Common AI categories are normalized; check the dates, titles and categories before saving. No dates are guessed.</p>${field('Calendar events (optional)','events',events.join('\n'),'textarea')}<button type="button" class="btn ghost small" id="ai34-normalize">Normalize calendar rows</button>`,async f=>{try{const dest=f.destination;
     if(!dest)throw Error('Select a destination before saving.');
     if(linked&&dest!==linked)
-        throw Error('Choose the linked project.');if(!['new','calendar'].includes(dest)&&!state.projects.some(p=>p.id===dest&&p.archived!==true))throw Error('Project is unavailable or archived.');if(dest==='new'&&(!f.title.trim()||!types.includes(f.type)||f.date&&!ai33Date(f.date)))throw Error('Enter a valid project title, format and optional date.');const shots=dest==='calendar'?[]:ai33Lines(f.shots).map(ai33Shot),checks=dest==='calendar'?[]:ai33Lines(f.checklist),events=ai33Lines(f.events).map(ai33Event);const canonical=events.map(e=>[e.date,e.type,e.title,e.notes].join(' | ')).join('\n');if(ai33Lines(f.events).join('\n')!==ai33Lines(canonical).join('\n')){$('#modal-fields [name=events]').value=canonical;ai34ModalMessage('Calendar rows normalized. Review the changes, then click Save again.',false);return false;}if(shots.length>60||checks.length>60||events.length>60||checks.some(x=>x.length>500))throw Error('Limit each section to 60 items and checklist lines to 500 characters.');if(dest!=='new'&&!shots.length&&!checks.length&&!events.length)throw Error('Add at least one item.');const projectId=dest==='new'?uid():dest;const association=aiAssociationIntent(associationCandidate,f.associate,projectId);const name=dest==='new'?f.title.trim():state.projects.find(p=>p.id===dest)?.title||'Calendar';if(!confirm(`Save ${dest==='new'?'new project '+name:name} with up to ${shots.length} shots, ${checks.length} checklist items and ${events.length} calendar events? Exact duplicate tasks/events will be skipped.${association?'\nAlso associate conversation: '+associationCandidate.title+'?':''}`))return false;const ok=await update(s=>{if(dest==='new')s.projects.push({id:projectId,title:name,type:f.type,status:'Planning',date:f.date,description:f.description,shots:[],checklist:[]});const p=s.projects.find(p=>p.id===projectId);if(p){for(const t of shots){if(!p.shots.some(x=>x.text.trim().toLowerCase()===t.text.toLowerCase()))p.shots.push({...t,id:uid(),done:false});}for(const text of checks){if(!p.checklist.some(x=>x.text.trim().toLowerCase()===text.toLowerCase()))p.checklist.push({id:uid(),text,done:false});}}for(const ev of events){
+        throw Error('Choose the linked project.');if(!['new','calendar'].includes(dest)&&!state.projects.some(p=>p.id===dest&&p.archived!==true))throw Error('Project is unavailable or archived.');if(dest==='new'&&(!f.title.trim()||!productionTypes.includes(f.productionType)||!types.includes(f.type)||f.date&&!ai33Date(f.date)))throw Error('Enter a valid project title, production type, format and optional date.');const shots=dest==='calendar'?[]:ai33Lines(f.shots).map(ai33Shot),checks=dest==='calendar'?[]:ai33Lines(f.checklist),events=ai33Lines(f.events).map(ai33Event);const canonical=events.map(e=>[e.date,e.type,e.title,e.notes].join(' | ')).join('\n');if(ai33Lines(f.events).join('\n')!==ai33Lines(canonical).join('\n')){$('#modal-fields [name=events]').value=canonical;ai34ModalMessage('Calendar rows normalized. Review the changes, then click Save again.',false);return false;}if(shots.length>60||checks.length>60||events.length>60||checks.some(x=>x.length>500))throw Error('Limit each section to 60 items and checklist lines to 500 characters.');if(dest!=='new'&&!shots.length&&!checks.length&&!events.length)throw Error('Add at least one item.');const projectId=dest==='new'?uid():dest;const association=aiAssociationIntent(associationCandidate,f.associate,projectId);const name=dest==='new'?f.title.trim():state.projects.find(p=>p.id===dest)?.title||'Calendar';if(!confirm(`Save ${dest==='new'?'new project '+name:name} with up to ${shots.length} shots, ${checks.length} checklist items and ${events.length} calendar events? Exact duplicate tasks/events will be skipped.${association?'\nAlso associate conversation: '+associationCandidate.title+'?':''}`))return false;const ok=await update(s=>{if(dest==='new')s.projects.push({id:projectId,title:name,type:f.type,productionType:f.productionType,status:'Planning',date:f.date,description:f.description,shots:[],checklist:[]});const p=s.projects.find(p=>p.id===projectId);if(p){for(const t of shots){if(!p.shots.some(x=>x.text.trim().toLowerCase()===t.text.toLowerCase()))p.shots.push({...t,id:uid(),done:false});}for(const text of checks){if(!p.checklist.some(x=>x.text.trim().toLowerCase()===text.toLowerCase()))p.checklist.push({id:uid(),text,done:false});}}for(const ev of events){
   const linkedId=dest==='calendar'?'':projectId;
   const duplicate=s.events.some(x=>
     (x.projectId||'')===linkedId&&
@@ -1587,7 +1626,7 @@ function ai33Draft(source=aiLast){if(aiBusy)return;if(ai32Incomplete(source)){to
     );
 }
 function ai33ShotDetails(t){if(!t.camera)return '';return `<span class="ai33-shot-settings">${ai33Fields.filter(([k])=>t.camera[k]).map(([k,label])=>`<span><b>${esc(label)}:</b> ${esc(t.camera[k])}</span>`).join('')}</span>`;}
-function ai33EditShot(p,t){openModal('Edit shot',field('Shot description','text',t.text,'text',true)+ai35PresetTools('ai35-project',p.shots[p.shots.findIndex(x=>x.id===t.id)-1])+'<div class="unbound-shot-grid">'+ai33Fields.map(([k,label])=>field(label,k,t.camera?.[k]||'')).join('')+'</div>',f=>{if(!f.text.trim()||ai33Fields.some(([k])=>f[k].length>250)){toast('Enter a description; settings must be at most 250 characters each.',true);return false;}return update(s=>{const x=s.projects.find(z=>z.id===p.id).shots.find(z=>z.id===t.id);x.text=f.text.trim();x.camera=Object.fromEntries(ai33Fields.map(([k])=>[k,f[k].trim()]));},'Shot updated.');});ai35BindPreset('ai35-project','',p.shots[p.shots.findIndex(x=>x.id===t.id)-1]);}
+function ai33EditShot(p,t){openModal('Edit shot',field('Shot description','text',t.text,'text',true)+ai35PresetTools('ai35-project',p.shots[p.shots.findIndex(x=>x.id===t.id)-1])+'<div class="unbound-shot-grid">'+ai33GroupedFields(t.camera)+'</div>',f=>{if(!f.text.trim()||ai33Fields.some(([k])=>f[k].length>250)){toast('Enter a description; settings must be at most 250 characters each.',true);return false;}return update(s=>{const x=s.projects.find(z=>z.id===p.id).shots.find(z=>z.id===t.id);x.text=f.text.trim();x.camera=Object.fromEntries(ai33Fields.map(([k])=>[k,f[k].trim()]));},'Shot updated.');});ai35BindPreset('ai35-project','',p.shots[p.shots.findIndex(x=>x.id===t.id)-1]);}
 function ai33Print(id){if(!state.projects.some(p=>p.id===id))return;window.open('/worksheet34.html#'+encodeURIComponent(id),'_blank','noopener');}
 document.addEventListener('change',e=>{if(e.target.id==='ai33-workload')ai33Level=e.target.value;});
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||!loaded||saving)return;if(b.id==='ai33-plan')ai33Draft();if(b.id==='ai33-empty')ai33Draft('');if(b.dataset.ai33Print)ai33Print(b.dataset.ai33Print);});
@@ -1636,7 +1675,7 @@ function ai34Film(id){
  function edit(shotId){
   if(!active())return;const result=getShot();if(!result)return;const {q,t}=result;if(t.id!==shotId)return;
   ai34ModalMessage('',false);
-  body.innerHTML=`<div class="ai34-film-title"><span class="eyebrow">EDIT SHOT ${current+1} / ${q.shots.length}</span><h2>Edit shot</h2></div><p class="muted">Changes save to this project. Completion status and shot order stay the same.</p><div class="ai34-film-edit-fields">${field('Shot description','ai34-edit-text',t.text,'textarea',true)}${ai35PresetTools('ai35-film',q.shots[current-1])}<div class="ai34-film-edit-grid">${ai33Fields.map(([k,label])=>field(label,'ai34-edit-'+k,t.camera?.[k]||'')).join('')}</div></div><div class="ai34-film-edit-error ai34-message error" id="ai34-edit-error" role="alert" hidden></div><div class="ai34-film-actions ai34-film-edit-actions"><button type="button" class="btn ghost" id="ai34-edit-cancel">Discard edits / back to shot</button><button type="button" class="btn primary" id="ai34-edit-save">Save shot</button></div>`;
+  body.innerHTML=`<div class="ai34-film-title"><span class="eyebrow">EDIT SHOT ${current+1} / ${q.shots.length}</span><h2>Edit shot</h2></div><p class="muted">Changes save to this project. Completion status and shot order stay the same.</p><div class="ai34-film-edit-fields">${field('Shot description','ai34-edit-text',t.text,'textarea',true)}${ai35PresetTools('ai35-film',q.shots[current-1])}${ai33GroupedFields(t.camera,'ai34-edit-')}</div><div class="ai34-film-edit-error ai34-message error" id="ai34-edit-error" role="alert" hidden></div><div class="ai34-film-actions ai34-film-edit-actions"><button type="button" class="btn ghost" id="ai34-edit-cancel">Discard edits / back to shot</button><button type="button" class="btn primary" id="ai34-edit-save">Save shot</button></div>`;
   ai35BindPreset('ai35-film','ai34-edit-',q.shots[current-1]);
   const text=$('#f-ai34-edit-text');text.maxLength=500;
   for(const [k] of ai33Fields)$('#f-ai34-edit-'+k).maxLength=250;
@@ -1664,18 +1703,298 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
 
 
 // V3.1.5 structured camera imports
-const ai35Order='description | focal length | fps | shutter | aperture | lighting | movement | duration | camera body | lens | resolution | ISO | white balance | color profile | focus | stabilization | orientation | preset | exposure compensation | ND filter';
+const ai35Order='description | focal length | fps | shutter | aperture | lighting | movement | duration | camera body | lens | resolution | ISO | white balance | color profile | focus | stabilization | orientation | preset | exposure compensation | ND / VND filter | mist filter | LUT | audio | CPL filter';
 const ai35Technical=ai33Fields.map(([k])=>k).filter(k=>!['lighting','movement','duration'].includes(k));
+// WF-003 — Shared library-to-shot camera settings mapping.
+function cameraPresetSettings(preset){
+    if(!preset || typeof preset !== 'object'){
+        return {};
+    }
+
+    const values = {
+        ...preset,
+        body: preset.camera,
+        preset: preset.name
+    };
+
+    return Object.fromEntries(
+        ai35Technical
+            .filter(key =>
+                typeof values[key] === 'string' &&
+                values[key].trim()
+            )
+            .map(key => [
+                key,
+                values[key].slice(0,250)
+            ])
+    );
+}
+
+function projectPresetSnapshot(preset){
+    if(
+        !preset ||
+        typeof preset.id !== 'string' ||
+        !preset.id.trim() ||
+        preset.id.length > 200
+    ){
+        return null;
+    }
+
+    const settings = cameraPresetSettings(preset);
+
+    // Only fields supported by the current preset library.
+    const keys = [
+        'focal','fps','shutter','aperture',
+        'body','lens','resolution','iso','wb',
+        'profile','focus','stabilization',
+        'orientation','preset','nd',
+        'mist','lut','audio','cpl'
+    ];
+
+    const snapshot = Object.fromEntries(
+        keys
+            .filter(key => settings[key]?.trim())
+            .map(key => [
+                key,
+                settings[key].trim()
+            ])
+    );
+
+    if(!snapshot.preset || !snapshot.body){
+        return null;
+    }
+
+    return {
+        presetId: preset.id,
+        settings: snapshot
+    };
+}
+
+// WF-004 — Non-destructive bulk camera preset planning.
+function bulkCameraPresetPlan(project,ids,preset,mode){
+    if(
+        !project ||
+        projectIsArchived(project) ||
+        !Array.isArray(project.shots) ||
+        !Array.isArray(ids) ||
+        !ids.length ||
+        !['fill','replace'].includes(mode)
+    ){
+        return {ok:false,error:'Choose valid shots and an application method.'};
+    }
+
+    const snapshot=projectPresetSnapshot(preset);
+
+    if(!snapshot){
+        return {ok:false,error:'Choose a valid camera preset.'};
+    }
+
+    const selected=new Set(ids);
+    const shots=project.shots.filter(
+        shot=>selected.has(shot.id)
+    );
+
+    if(shots.length!==selected.size){
+        return {
+            ok:false,
+            error:'Shot selection changed. Reopen bulk management.'
+        };
+    }
+
+    const entries=shots.map(shot=>{
+        const camera=shot.camera||{};
+        const changes=[];
+
+        for(const [key,value] of Object.entries(snapshot.settings)){
+            const previous=camera[key]||'';
+
+            if(mode==='fill'&&previous.trim()){
+                continue;
+            }
+
+            if(previous===value){
+                continue;
+            }
+
+            changes.push({
+                key,
+                before:previous,
+                after:value
+            });
+        }
+
+        return {
+            id:shot.id,
+            text:shot.text,
+            changes
+        };
+    });
+
+    return {
+        ok:true,
+        projectId:project.id,
+        presetId:snapshot.presetId,
+        presetName:snapshot.settings.preset,
+        mode,
+        entries,
+        selectedCount:entries.length,
+        affectedCount:entries.filter(
+            entry=>entry.changes.length
+        ).length,
+        changeCount:entries.reduce(
+            (sum,entry)=>sum+entry.changes.length,0
+        )
+    };
+}
+
+function bulkCameraPresetApply(project,plan){
+    if(
+        !plan?.ok ||
+        !project ||
+        projectIsArchived(project) ||
+        project.id!==plan.projectId ||
+        !Array.isArray(project.shots) ||
+        !plan.changeCount
+    ){
+        return false;
+    }
+
+    const entries=new Map(
+        plan.entries.map(entry=>[entry.id,entry])
+    );
+
+    // Verify the entire plan before changing any shot.
+    for(const entry of entries.values()){
+        const shot=project.shots.find(
+            item=>item.id===entry.id
+        );
+
+        if(!shot||shot.text!==entry.text){
+            return false;
+        }
+
+        for(const change of entry.changes){
+            if((shot.camera?.[change.key]||'')!==change.before){
+                return false;
+            }
+        }
+    }
+
+    // Only modify fields explicitly included in the plan.
+    for(const shot of project.shots){
+        const entry=entries.get(shot.id);
+
+        if(!entry?.changes.length){
+            continue;
+        }
+
+        shot.camera={...(shot.camera||{})};
+
+        for(const change of entry.changes){
+            shot.camera[change.key]=change.after;
+        }
+    }
+
+    return true;
+}
+
+// WF-004 — Render the exact proposed settings changes.
+function bulkCameraPresetPreview(plan){
+    if(!plan?.ok){
+        return `<p class="muted">${
+            esc(plan?.error||'Choose shots and a camera preset.')
+        }</p>`;
+    }
+
+    const labels=Object.fromEntries(ai33Fields);
+
+    const method=plan.mode==='fill'
+        ?'Fill missing settings only'
+        :'Replace matching technical settings';
+
+    return `<section class="panel">
+        <h3>Preview changes</h3>
+
+        <p>${esc(plan.presetName)}</p>
+
+        <p class="muted small-text">${esc(method)}</p>
+
+        <p>
+            <strong>${plan.affectedCount}</strong>
+            of ${plan.selectedCount} selected shots affected
+            · ${plan.changeCount} setting changes
+        </p>
+
+        ${plan.mode==='replace'&&plan.changeCount
+            ?`<p class="notice">
+                Existing matching technical settings may
+                be replaced. Review every change before applying.
+            </p>`:''}
+
+        <div class="bulk-preset-preview-list">
+            ${plan.entries.map(entry=>`
+                <details ${entry.changes.length?'open':''}>
+                    <summary>
+                        ${esc(entry.text)}
+                        · ${entry.changes.length} changes
+                    </summary>
+
+                    ${entry.changes.length
+                        ?`<dl class="bulk-preset-fields">
+                            ${entry.changes.map(change=>`
+                                <div>
+                                    <dt>${
+                                        esc(labels[change.key]||change.key)
+                                    }</dt>
+                                    <dd class="bulk-preset-comparison">
+                                        <div class="bulk-preset-value">
+                                            <span class="bulk-preset-value-label">Before</span>
+                                            <span>${
+                                                esc(change.before.trim()
+                                                    ?change.before
+                                                    :'Not set')
+                                            }</span>
+                                        </div>
+                                        <span class="bulk-preset-arrow"
+                                              aria-hidden="true">→</span>
+                                        <div class="bulk-preset-value">
+                                            <span class="bulk-preset-value-label">After</span>
+                                            <strong>${
+                                                esc(change.after)
+                                            }</strong>
+                                        </div>
+                                    </dd>
+                                </div>
+                            `).join('')}
+                        </dl>`
+                        :'<p class="muted">No changes needed.</p>'
+                    }
+                </details>
+            `).join('')}
+        </div>
+
+        <p class="muted small-text">
+            Shot descriptions, lighting, movement, duration,
+            completion status and ordering remain unchanged.
+        </p>
+
+        ${!plan.changeCount
+            ?'<p class="muted">Nothing needs to be updated.</p>'
+            :''
+        }
+    </section>`;
+}
+
 function ai35Serialize(t){if(!t.camera)return t.text.replace(/\|/g,' / ');return [t.text,...ai33Fields.map(([k])=>t.camera[k]||'')].map(x=>String(x).replace(/\|/g,' / ').replace(/[\r\n]+/g,' ')).join(' | ');}
 function ai35Marked(source){const cards=ai33Block(source,'SHOTCARDS');if(cards.length)return cards;return ai35Table(source);}
 function ai35Table(source,onRow=null){const lines=ai31Lines(source),out=[];let shotSection=false;
- const names={shot:'text',description:'text','shot description':'text','shot name':'text',subject:'text','focal length':'focal',focal:'focal','frame rate':'fps',fps:'fps','shutter speed':'shutter',shutter:'shutter',aperture:'aperture','lighting setup':'lighting',lighting:'lighting','camera movement':'movement',movement:'movement','clip duration':'duration',duration:'duration','notes / duration':'duration','camera body':'body',camera:'body',lens:'lens',resolution:'resolution',iso:'iso','white balance':'wb',wb:'wb','color profile':'profile','colour profile':'profile','focus mode':'focus',focus:'focus','af mode':'focus',stabilization:'stabilization',orientation:'orientation','recording orientation':'orientation',preset:'preset','camera preset':'preset','exposure compensation':'exposure','nd filter':'nd',nd:'nd'};
+ const names={shot:'text',description:'text','shot description':'text','shot name':'text',subject:'text','focal length':'focal',focal:'focal','frame rate':'fps',fps:'fps','shutter speed':'shutter',shutter:'shutter',aperture:'aperture','lighting setup':'lighting',lighting:'lighting','camera movement':'movement',movement:'movement','clip duration':'duration',duration:'duration','notes / duration':'duration','camera body':'body',camera:'body',lens:'lens',resolution:'resolution',iso:'iso','white balance':'wb',wb:'wb','color profile':'profile','colour profile':'profile','focus mode':'focus',focus:'focus','af mode':'focus',stabilization:'stabilization',orientation:'orientation','recording orientation':'orientation',preset:'preset','camera preset':'preset','exposure compensation':'exposure','nd filter':'nd',nd:'nd','vnd':'nd','vnd filter':'nd','nd / vnd filter':'nd','mist filter':'mist',mist:'mist','lut':'lut','lookup table':'lut','audio':'audio','audio settings':'audio','audio setup':'audio','cpl':'cpl','cpl filter':'cpl','circular polarizer':'cpl','circular polarizing filter':'cpl','polarizing filter':'cpl'};
  for(let i=0;i<lines.length-1;i++){const l=lines[i].trim();if(/^#{1,6}\s|^\*\*[^*]+\*\*:?$/.test(l)){shotSection=/shot list|shot cards|cinematic shots/i.test(l);}
   if(!l.includes('|')||!ai31Separator(lines[i+1]))continue;const headers=ai31Cells(l).map(x=>names[x.toLowerCase().replace(/\*\*/g,'').trim()]||'');if(!headers.includes('focal')&&!headers.includes('fps')&&!headers.includes('shutter'))continue;
   let j=i+2;for(;j<lines.length&&lines[j].trim().startsWith('|');j++){const cells=ai31Cells(lines[j]);if(cells.length!==headers.length)break;const t={text:'',camera:{}};headers.forEach((k,n)=>{if(!k)return;const v=cells[n].replace(/\*\*/g,'').trim();if(k==='text'&&!/^\d+$/.test(v))t.text=v;else if(k!=='text')t.camera[k]=v;});if(!t.text)t.text=t.camera.movement||'';if(!t.text&&shotSection)t.text='Shot '+(out.length+1);if(t.text&&Object.values(t.camera).some(Boolean)){if(onRow)onRow(t,cells,ai31Cells(l));out.push(ai35Serialize(t));}}i=j-1;
  }return out;}
 function ai35PresetTools(prefix,previous=null){const presets=state.presets||[];return `<div class="ai35-preset-tools"><label for="${prefix}-preset">Apply a saved camera preset</label><select id="${prefix}-preset"><option value="">Choose preset…</option>${presets.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select><button type="button" class="btn ghost small" id="${prefix}-apply">Apply preset</button>${previous?`<button type="button" class="btn ghost small" id="${prefix}-previous">Copy settings from previous shot</button>`:''}<p class="muted small-text">Applies nonempty technical settings to this draft only. Lighting, movement and clip duration stay unchanged.</p></div>`;}
-function ai35BindPreset(prefix,inputName,previous=null){const assign=values=>{for(const k of ai35Technical){const el=$('#f-'+inputName+k);if(el&&typeof values[k]==='string'&&values[k].trim())el.value=values[k].slice(0,250);}};const apply=$('#'+prefix+'-apply');if(apply)apply.onclick=()=>{if(saving)return;const p=(state.presets||[]).find(x=>x.id===$('#'+prefix+'-preset').value);if(!p){ai34ModalMessage('Choose a saved camera preset.');return;}if(!confirm('Apply nonempty preset settings to this draft, replacing matching fields?'))return;const values={...p,body:p.camera,preset:p.name};assign(values);ai34ModalMessage('Preset applied to draft. Save to keep it.',false);};const prev=$('#'+prefix+'-previous');if(prev)prev.onclick=()=>{if(saving)return;if(!previous?.camera||!ai35Technical.some(k=>previous.camera[k])){ai34ModalMessage('Previous shot has no technical settings.');return;}if(confirm('Copy nonempty technical settings from the previous shot into this draft?')){assign(previous.camera);ai34ModalMessage('Previous settings copied to draft.',false);}};}
+function ai35BindPreset(prefix,inputName,previous=null){const assign=values=>{for(const k of ai35Technical){const el=$('#f-'+inputName+k);if(el&&typeof values[k]==='string'&&values[k].trim())el.value=values[k].slice(0,250);}};const apply=$('#'+prefix+'-apply');if(apply)apply.onclick=()=>{if(saving)return;const p=(state.presets||[]).find(x=>x.id===$('#'+prefix+'-preset').value);if(!p){ai34ModalMessage('Choose a saved camera preset.');return;}if(!confirm('Apply nonempty preset settings to this draft, replacing matching fields?'))return;assign(cameraPresetSettings(p));ai34ModalMessage('Preset applied to draft. Save to keep it.',false);};const prev=$('#'+prefix+'-previous');if(prev)prev.onclick=()=>{if(saving)return;if(!previous?.camera||!ai35Technical.some(k=>previous.camera[k])){ai34ModalMessage('Previous shot has no technical settings.');return;}if(confirm('Copy nonempty technical settings from the previous shot into this draft?')){assign(previous.camera);ai34ModalMessage('Previous settings copied to draft.',false);}};}
 function ai35ApprovalRows(source,kind,manual){
     if(ai32Incomplete(source))return [];
 

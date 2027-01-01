@@ -30,6 +30,149 @@
 
 Future features are not committed to specific release dates.
 
+## RC.15 — Creator workflow foundation
+
+Status: Approved for isolated development.
+All four Phase 1 workstreams Sandbox-accepted December 31, 2026.
+Production deployment approval remains pending.
+RC.14 remains the accepted production baseline.
+
+### Phase 1A — WF-002: Production classification
+
+Status: Implemented and Sandbox-accepted.
+
+- Support Photography, Videography and Hybrid production.
+- Keep production classification independent of content
+  format and existing project status.
+- Preserve legacy projects without inferred classification.
+- Provide production-aware starter checklists.
+- Preserve existing project content during reclassification.
+- Retain archive and Studio Display permission protections.
+- Automated regression, browser QA and physical acceptance
+  completed.
+- Final workspace integrity and exact content preservation
+  verified at revision 159.
+
+### Phase 1B — WF-003: Project default camera presets
+
+Status: Implemented and isolated browser-accepted.
+Physical Sandbox acceptance complete.
+
+- Implementation checkpoint: `596d070`.
+- Browser acceptance checkpoint: `1d83cab`.
+- Dedicated regression: 40/40 tests.
+- Full automated regression: 420 PASS messages.
+- All six isolated browser suites passed.
+- Desktop and mobile screenshot inspection completed.
+- Saved project defaults are independent snapshots.
+- Library edits and deletion do not alter saved defaults.
+- Checklist tasks and AI imports do not inherit defaults.
+- Controlled DEV deployment and physical acceptance complete.
+
+- Optional project-level default camera preset.
+- Reuse the existing saved camera preset library.
+- Populate applicable settings for newly created manual shots.
+- Preserve individual shot overrides.
+- Default changes affect future shots only.
+- Historical shot settings remain independent of library
+  preset changes or removal.
+- Camera settings remain optional.
+
+### Phase 1C — WF-004: Bulk preset assignment
+
+Status: Implemented, isolated browser-accepted and scoped
+accessibility validation complete.
+Physical Sandbox acceptance complete.
+
+- Implementation checkpoint: `9cb0eb1`.
+- Browser and accessibility checkpoint: `7c51290`.
+- Dedicated regression: 44/44 tests.
+- Full automated regression: 464 PASS messages.
+- Seven isolated browser suites passed.
+- Desktop and mobile visual acceptance complete.
+- Light, Dark and Dim sampled contrast checks passed.
+- Native Enter and Space activation verified.
+- Accessible Before and After comparisons.
+- Controlled DEV deployment and physical acceptance complete.
+
+- Extend existing bulk shot selection and management.
+- Support filling missing technical settings.
+- Support explicitly confirmed replacement of applicable
+  technical settings.
+- Preview affected shots and settings before applying.
+- Preserve shot descriptions, completion state, ordering,
+  lighting, movement and duration.
+
+### Phase 1D — WF-005: Camera settings consistency
+
+Status: Implemented, isolated browser-accepted and scoped
+accessibility validation complete.
+Physical Sandbox acceptance complete.
+
+- Implementation checkpoint: `25b60f5`.
+- Full automated regression: 486 PASS messages.
+- Dedicated compatibility regression: 16/16 tests.
+- Expanded WF-003 and WF-004 regression: 93/93 tests.
+- Eight isolated browser suites passed.
+- Unified 23-field shot camera settings contract.
+- Project default snapshots support 19 applicable settings.
+- Independent ND / VND, Mist and CPL fields.
+- LUT and audio metadata included in supported shot workflows.
+- Four semantic camera groups in individual and Filming editors.
+- Legacy plain descriptions and 8–24-column imports supported.
+- Printable worksheets and AI context aligned.
+- All 24 measured editor, viewport and theme combinations passed.
+- All 1,200 sampled text contrast measurements passed.
+- Minimum camera input height: 46 CSS pixels.
+- Keyboard Tab traversal and visible 3px focus verified.
+- Controlled DEV deployment and physical acceptance complete.
+
+Potential future usability refinements:
+
+- Persistent Filming mode save and discard controls.
+- Optional collapsible camera settings groups.
+- Broader physical accessibility and print pagination validation.
+
+These refinements are not additional authorized implementation
+scope for the current checkpoint.
+
+### Constraints and deferred refinements
+
+- Manual workflows remain available without AI.
+- Preserve existing project status and archival semantics.
+- No mandatory camera settings or new external integrations.
+- Production-aware capture terminology remains a future
+  refinement.
+- Review explicit Unclassified support for new AI-created
+  projects; current AI creation requires a valid classification.
+- Broader onboarding and accessibility validation remain
+  required before Private Alpha.
+- Production deployment requires explicit approval.
+
+## Accessibility acceptance gate
+
+Accessibility and readability are release acceptance requirements
+for new and modified UNBOUND interfaces.
+
+- Meaningful labels, clear typography and readable hierarchy.
+- Target at least 4.5:1 contrast for normal text.
+- Important information must not depend exclusively on color.
+- Verify Light, Dark and Dim theme compatibility.
+- Keyboard-operable controls and logical focus navigation.
+- Visible keyboard focus indicators.
+- Target at least 44 CSS pixels for primary touch controls.
+- Natural text wrapping and accessible scrolling.
+- Avoid unnecessary nested scrolling and horizontal clipping.
+- Verify desktop, tablet and mobile responsive layouts.
+- Preserve manual workflow parity and creator autonomy.
+- Record automated measurements, visual inspection and
+  applicable physical device acceptance.
+- Document unresolved accessibility limitations explicitly.
+
+Scoped feature validation does not establish full WCAG compliance.
+Broader screen-reader, keyboard traversal, zoom and physical
+accessibility validation remain required before Private Alpha.
+
 ## Historical roadmap
 
 The following roadmap is retained for historical reference.

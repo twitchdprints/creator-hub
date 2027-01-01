@@ -702,6 +702,7 @@ Object.assign(ctx, {
     },
     selectField: () => '',
     types: ['YouTube video'],
+    productionTypes: ['Photography', 'Videography', 'Hybrid'],
     state: {projects: [], events: []},
     toast: message => {
         throw Error('Unexpected toast: ' + message);
@@ -853,6 +854,7 @@ async function verifyRealPlanSave() {
         ...reviewFields,
         destination: 'new',
         type: 'YouTube video',
+        productionType: 'Videography',
         date: '',
         associate: false
     };
@@ -875,6 +877,7 @@ async function verifyRealPlanSave() {
 
     assert.ok(project);
     assert.equal(project.title, form.title);
+    assert.equal(project.productionType, form.productionType);
     assert.equal(project.shots.length, 7);
     assert.equal(project.checklist.length, 8);
     assert.equal(ctx.state.events.length, 7);

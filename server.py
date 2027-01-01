@@ -437,6 +437,64 @@ def archive_intent_error(previous, proposed, intent):
     return None
 
 
+# WF-003 — Optional project camera settings snapshot.
+PROJECT_PRESET_SETTINGS = frozenset({
+    'focal', 'fps', 'shutter', 'aperture',
+    'body', 'lens', 'resolution', 'iso', 'wb',
+    'profile', 'focus', 'stabilization',
+    'orientation', 'preset', 'nd',
+    'mist', 'lut', 'audio', 'cpl'
+})
+
+# WF-005 — Shared supported shot settings.
+# Shot-specific settings are not inherited from library presets.
+SHOT_CAMERA_SETTINGS = PROJECT_PRESET_SETTINGS | frozenset({
+    'lighting', 'movement', 'duration', 'exposure'
+})
+
+
+def valid_project_default_camera_preset(project):
+    if 'defaultCameraPreset' not in project:
+        return True
+
+    snapshot = project['defaultCameraPreset']
+
+    if not isinstance(snapshot, dict):
+        return False
+
+    if set(snapshot) != {'presetId', 'settings'}:
+        return False
+
+    preset_id = snapshot['presetId']
+
+    if (
+        not isinstance(preset_id, str)
+        or not preset_id.strip()
+        or len(preset_id) > 200
+    ):
+        return False
+
+    settings = snapshot['settings']
+
+    if not isinstance(settings, dict) or not settings:
+        return False
+
+    if not set(settings) <= PROJECT_PRESET_SETTINGS:
+        return False
+
+    if not all(
+        isinstance(value, str)
+        and bool(value.strip())
+        and len(value) <= 250
+        for value in settings.values()
+    ):
+        return False
+
+    return bool(
+        settings.get('preset') and settings.get('body')
+    )
+
+
 def valid_state(s):
     if not isinstance(s, dict) or not set(EMPTY).issubset(s) or not set(s).issubset(set(EMPTY)|set(FIELDS)):
         return False
@@ -457,14 +515,16 @@ def valid_state(s):
             if key == 'projects':
                 if not string_fields(x, ['title','type','status','date','description']): return False
                 if x['status'] not in ['Planning','Filming','Editing','Ready','Published']: return False
+                if 'productionType' in x and x['productionType'] not in ('Photography', 'Videography', 'Hybrid'): return False
                 if not valid_project_archive(x): return False
+                if not valid_project_default_camera_preset(x): return False
                 for k in ['shots','checklist']:
                     if not isinstance(x.get(k), list): return False
                     for t in x[k]:
                         if not check_id(t) or not isinstance(t.get('text'), str) or type(t.get('done')) is not bool: return False
                         if 'camera' in t:
                             c=t['camera']
-                            if k!='shots' or not isinstance(c,dict) or not set(c)<= {'focal', 'fps', 'shutter', 'aperture', 'lighting', 'movement', 'duration', 'body', 'lens', 'resolution', 'iso', 'wb', 'profile', 'focus', 'stabilization', 'orientation', 'preset', 'exposure', 'nd'} or not all(isinstance(v,str) and len(v)<=250 for v in c.values()): return False
+                            if k!='shots' or not isinstance(c,dict) or not set(c)<= SHOT_CAMERA_SETTINGS or not all(isinstance(v,str) and len(v)<=250 for v in c.values()): return False
             elif key == 'equipment':
                 if not string_fields(x, ['name','category','condition','notes']): return False
                 if not valid_equipment_archive(x): return False
