@@ -205,7 +205,7 @@ async function main() {
                     return response;
                 };
 
-                qa.finish=kind=>{
+                qa.finish=(kind,customAnswer=null)=>{
                     const pending=qa.pending;
 
                     if(!pending)
@@ -222,7 +222,7 @@ async function main() {
 
                     const body=pending.body;
 
-                    const answer=Array.from(
+                    const answer=customAnswer??Array.from(
                         {length:45},
                         (_,i)=>'Production recommendation '+(i+1)
                             +': Review the camera, lighting and framing.'
@@ -571,6 +571,254 @@ async function main() {
             console.log('PASS: '+label+' composer geometry');
         }
 
+
+        console.log('=== RC16 RECOVERY AND METADATA ===');
+
+        const originalHistoryLength=await evaluate(
+            'aiHistory.length'
+        );
+
+        const malformed=[
+            '## Production type',
+            'Hybrid',
+            '',
+            '## Project format',
+            'YouTube video',
+            '',
+            '## Target publish date',
+            '2030-01-15',
+            '',
+            '[[TITLE]]',
+            'RC16 synthetic production',
+            '[[DESCRIPTION]]',
+            'Synthetic production notes',
+            '[[CHECKLIST]]',
+            'Prepare camera',
+            '[[END]]'
+        ].join('\n');
+
+        await draft('Create a synthetic production plan.');
+        await submit();
+
+        await until(
+            'Boolean(window.__composerQA.pending)',
+            'RC16 synthetic request'
+        );
+
+        await evaluate(
+            "window.__composerQA.finish('saved',"+
+            JSON.stringify(malformed)+")"
+        );
+
+        await until(
+            '!aiBusy && !ai32Unsaved && '+
+            'aiHistory.length==='+(originalHistoryLength+1),
+            'RC16 synthetic response'
+        );
+
+        assert.equal(
+            await evaluate('aiLast'),
+            malformed
+        );
+
+        await until(
+            "Boolean(document.querySelector('#ai36-review-recovery'))",
+            'Explicit recovery action'
+        );
+
+        console.log('PASS: Recoverable malformed response recognized');
+
+        const beforeRecovery=await evaluate(
+            'JSON.stringify(state.projects)'
+        );
+
+        await evaluate(
+            "document.querySelector('#ai36-review-recovery').click()"
+        );
+
+        await until(
+            "Boolean(document.querySelector('#f-productionType'))",
+            'Recovered production review'
+        );
+
+        const metadata=await evaluate(`
+            (() => {
+                const value=name=>document.querySelector(
+                    '#modal-form [name="'+name+'"]'
+                ).value;
+
+                return {
+                    destination:value('destination'),
+                    title:value('title'),
+                    description:value('description'),
+                    productionType:value('productionType'),
+                    format:value('type'),
+                    date:value('date'),
+                    checklist:value('checklist')
+                };
+            })()
+        `);
+
+        assert.equal(metadata.destination,'');
+        assert.equal(metadata.title,'RC16 synthetic production');
+        assert.equal(metadata.description,'Synthetic production notes');
+        assert.equal(metadata.productionType,'Hybrid');
+        assert.equal(metadata.format,'YouTube video');
+        assert.equal(metadata.date,'2030-01-15');
+        assert.equal(metadata.checklist,'Prepare camera');
+
+        console.log('PASS: Recovered review populates actual metadata controls');
+
+        await evaluate(`
+            document.querySelector('#f-productionType')
+                .value='Photography';
+
+            document.querySelector('#f-type')
+                .value='Other';
+
+            document.querySelector('#f-date')
+                .value='2030-02-01';
+        `);
+
+        assert.equal(await evaluate(
+            "document.querySelector('#f-productionType').value"
+        ),'Photography');
+
+        assert.equal(await evaluate(
+            "document.querySelector('#f-type').value"
+        ),'Other');
+
+        assert.equal(await evaluate(
+            "document.querySelector('#f-date').value"
+        ),'2030-02-01');
+
+        console.log('PASS: Creator can override detected metadata');
+
+        assert.equal(
+            await evaluate('JSON.stringify(state.projects)'),
+            beforeRecovery
+        );
+
+        assert.equal(await evaluate('aiLast'),malformed);
+
+        console.log('PASS: Recovery review preserves source and workspace');
+
+        const modalControls=await evaluate(`
+            Array.from(document.querySelectorAll('#modal button'))
+                .map(b=>({
+                    id:b.id,
+                    type:b.type,
+                    text:b.textContent.trim()
+                }))
+        `);
+
+        console.log(
+            'RECOVERY MODAL CONTROLS',
+            JSON.stringify(modalControls)
+        );
+
+        await evaluate(`
+            (() => {
+                const button=Array.from(
+                    document.querySelectorAll('#modal button')
+                ).find(b=>b.textContent.trim()==='Cancel');
+
+                if(!button)
+                    throw Error('Modal cancel control unavailable');
+
+                button.click();
+            })()
+        `);
+
+        assert.equal(
+            await evaluate('JSON.stringify(state.projects)'),
+            beforeRecovery
+        );
+
+        console.log('PASS: Cancelled recovery review makes no changes');
+
+        console.log('=== RC16 REQUEST CAPACITY ===');
+
+        const longQuestion='q'.repeat(4000);
+
+        await draft(longQuestion);
+
+        assert.equal(await evaluate(
+            "document.querySelector('#ai-question-count').textContent"
+        ),'4000 / 4000 characters');
+
+        await submit();
+
+        await until(
+            'Boolean(window.__composerQA.pending)',
+            'Maximum length request'
+        );
+
+        assert.equal(await evaluate(
+            'window.__composerQA.requests.at(-1).question.length'
+        ),4000);
+
+        console.log('PASS: Full 4000-character request transmitted');
+
+        const longAnswer='A'.repeat(12001);
+
+        await evaluate(
+            "window.__composerQA.finish('saved',"+
+            JSON.stringify(longAnswer)+")"
+        );
+
+        await until(
+            '!aiBusy && !ai32Unsaved && '+
+            'aiHistory.length==='+(originalHistoryLength+2),
+            'Long synthetic response'
+        );
+
+        console.log('=== RC16 CONTINUATION PAYLOAD ===');
+
+        await draft('Continue the production plan.');
+        await submit();
+
+        await until(
+            'Boolean(window.__composerQA.pending)',
+            'Expanded continuation request'
+        );
+
+        const continuation=await evaluate(
+            'window.__composerQA.requests.at(-1)'
+        );
+
+        assert.equal(continuation.history.length,4);
+
+        const latest=continuation.history.at(-1);
+
+        assert.equal(latest.question,longQuestion);
+        assert.equal(latest.answer.length,12000);
+        assert.equal(latest.answerClipped,true);
+        assert.equal(latest.questionClipped,undefined);
+        assert.equal(continuation.consent,true);
+
+        assert(
+            continuation.history.slice(0,-1)
+                .every(t=>t.answer.length<=2500)
+        );
+
+        console.log('PASS: Latest question preserved in full');
+        console.log('PASS: Latest answer receives expanded context');
+        console.log('PASS: Historical clipping indicator transmitted');
+        console.log('PASS: Earlier conversation remains bounded');
+
+        await evaluate(
+            "window.__composerQA.finish('saved')"
+        );
+
+        await until(
+            '!aiBusy && !ai32Unsaved && '+
+            'aiHistory.length==='+(originalHistoryLength+3),
+            'Continuation response saved'
+        );
+
+        console.log('=== RC16 DEDICATED BROWSER CHECKS PASSED ===');
+
         console.log('=== UNSAVED RESPONSE PROTECTION ===');
 
         await draft('Test an unconfirmed save.');
@@ -599,7 +847,7 @@ async function main() {
 
         assert.equal(await evaluate(
             'aiHistory.length'
-        ),3);
+        ),originalHistoryLength+4);
 
         console.log('PASS: Unsaved reply retained and protected');
 

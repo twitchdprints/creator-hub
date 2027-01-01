@@ -125,6 +125,11 @@ PY
     echo "PASS: $SUITE"
 )
 
+if [ "${1:-}" = "assistant" ]; then
+    run_suite assistant_composer_test.js
+    exit 0
+fi
+
 if [ "${1:-}" = "camera-settings" ]; then
     run_suite camera_settings_test.js
     exit 0
