@@ -104,12 +104,36 @@ Physical Sandbox acceptance pending.
 
 ### Phase 1D — WF-005: Camera settings consistency
 
-Status: Approved, next isolated development workstream.
+Status: Implemented, isolated browser-accepted and scoped
+accessibility validation complete.
+Physical Sandbox acceptance pending.
 
-- Align preset application, individual shot editing,
-  filming mode and printable production worksheets.
-- Review mist filter, LUT and audio settings support.
-- Preserve existing import compatibility and historical data.
+- Implementation checkpoint: `25b60f5`.
+- Full automated regression: 486 PASS messages.
+- Dedicated compatibility regression: 16/16 tests.
+- Expanded WF-003 and WF-004 regression: 93/93 tests.
+- Eight isolated browser suites passed.
+- Unified 23-field shot camera settings contract.
+- Project default snapshots support 19 applicable settings.
+- Independent ND / VND, Mist and CPL fields.
+- LUT and audio metadata included in supported shot workflows.
+- Four semantic camera groups in individual and Filming editors.
+- Legacy plain descriptions and 8–24-column imports supported.
+- Printable worksheets and AI context aligned.
+- All 24 measured editor, viewport and theme combinations passed.
+- All 1,200 sampled text contrast measurements passed.
+- Minimum camera input height: 46 CSS pixels.
+- Keyboard Tab traversal and visible 3px focus verified.
+- Deployment deferred pending DEV power stability.
+
+Potential future usability refinements:
+
+- Persistent Filming mode save and discard controls.
+- Optional collapsible camera settings groups.
+- Broader physical accessibility and print pagination validation.
+
+These refinements are not additional authorized implementation
+scope for the current checkpoint.
 
 ### Constraints and deferred refinements
 

@@ -77,6 +77,27 @@ and responsive layouts without nested preview scrolling.
 
 Physical Sandbox acceptance remains pending.
 
+RC.15 Phase 1D (WF-005) implementation, isolated browser
+acceptance and scoped accessibility validation are complete.
+
+Camera settings now provide 23 optional shot fields, including
+independent ND / VND, Mist and CPL filters, LUT and audio metadata.
+Individual shot editing and Filming mode share four semantic
+camera settings groups.
+
+Project default snapshots, bulk assignment, previous-shot copy,
+structured imports, AI context and printable worksheets use the
+expanded settings contract. Legacy production plans remain
+compatible.
+
+All 486 automated regression PASS messages and eight isolated
+browser suites were recorded successfully. Scoped accessibility
+validation passed 24 layout and theme combinations with 1,200
+sampled contrast measurements.
+
+Physical Sandbox acceptance of WF-003 through WF-005 remains
+pending while DEV power stability is addressed.
+
 RC.14 remains the accepted production release.
 RC.15 production deployment has not been authorized.
 

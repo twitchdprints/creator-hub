@@ -95,6 +95,42 @@
 - Browser and accessibility checkpoint: `7c51290`.
 - Physical Sandbox acceptance remains pending.
 
+### Phase 1D — Camera settings consistency (WF-005)
+
+- Unified 23-field shot camera settings contract.
+- Independent ND / VND, Mist and CPL filter settings.
+- LUT and audio metadata supported throughout shot workflows.
+- Expanded project default snapshots and bulk preset assignment.
+- Existing shot descriptions and creative settings protected.
+- Four semantic groups in individual and Filming mode editors.
+- Previous-shot technical settings copy includes expanded fields.
+- Legacy plain descriptions and structured imports remain supported.
+- Structured shot imports accept 8–24 columns.
+- Camera settings included in printable worksheets and AI context.
+- Camera Library bulk importer uses the expanded field schema.
+- Camera settings remain optional descriptive metadata.
+
+### Phase 1D validation
+
+- Full automated regression: 486 PASS messages.
+- Dedicated WF-005 compatibility regression: 16/16.
+- Expanded WF-003 regression: 45/45.
+- Expanded WF-004 regression: 48/48.
+- Eight isolated browser suites passed across validation runs.
+- Both grouped camera editors passed functional acceptance.
+- All 24 viewport, theme and editor combinations passed.
+- All 1,200 sampled text contrast measurements passed.
+- Minimum contrast: Light 12.22:1, Dark 10.65:1, Dim 7.42:1.
+- Minimum camera input height: 46 CSS pixels.
+- Keyboard Tab traversal and visible 3px focus verified.
+- Zero horizontal overflow within camera groups.
+- No nested camera-group scrolling.
+- Thirteen screenshots captured; four reviewed visually.
+- Original synthetic workspaces preserved.
+- Zero reported browser runtime errors.
+- Implementation checkpoint: `25b60f5`.
+- Physical Sandbox acceptance remains pending.
+
 ### Development status
 
 - Phase 1A Sandbox acceptance complete December 31, 2026.
@@ -102,7 +138,10 @@
 - Phase 1B physical Sandbox acceptance deferred.
 - Phase 1C implemented and browser-accepted December 31, 2026.
 - Phase 1C physical Sandbox acceptance deferred.
-- Phase 1D (WF-005): camera settings consistency, next.
+- Phase 1D implemented and browser-accepted December 31, 2026.
+- Phase 1D physical Sandbox acceptance deferred.
+- All four approved Phase 1 workstreams have completed isolated
+  implementation and browser acceptance.
 - RC.14 remains the accepted production release.
 - No RC.15 production deployment authorized.
 
